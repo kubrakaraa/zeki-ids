@@ -1,0 +1,112 @@
+{% extends "base.html" %}
+{% block title %}Ayarlar{% endblock %}
+{% block content %}
+<h1 class="h4 mb-3">Sistem Ayarları</h1>
+<form method="post" class="row g-3" style="max-width: 980px">
+  <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+  <div class="col-lg-6">
+    <div class="card h-100"><div class="card-header">Tespit</div><div class="card-body">
+      <label class="form-label">Aktif model</label>
+      <select name="active_model" class="form-select mb-1">
+        {% for m in models %}
+          {% set mm = metrics.get(m) %}
+          <option value="{{ m }}" {{ 'selected' if v.active_model==m }}>
+            {{ mm.model if mm else m }}{% if mm %} — F1 {{ '%.4f'|format(mm.f1) }}{% endif %}</option>
+        {% else %}<option value="">(eğitilmiş model yok)</option>{% endfor %}
+      </select>
+      <div class="form-text mb-3">Model değiştiğinde canlı akış yeni modelle devam eder.</div>
+      <label class="form-label">Saldırı karar eşiği: <strong id="thrv">{{ v.threshold }}</strong></label>
+      <input type="range" class="form-range" name="threshold" min="0.05" max="0.95" step="0.05" value="{{ v.threshold }}"
+             oninput="thrv.textContent=this.value">
+      <div class="form-text">Düşük eşik → daha çok saldırı yakalanır ama yanlış alarm artar. Yüksek eşik → daha az yanlış alarm.</div>
+      <label class="form-label mt-3">Simülasyon hızı (akış/saniye)</label>
+      <input type="number" name="rows_per_second" class="form-control" min="1" step="1" value="{{ v.rows_per_second }}">
+    </div></div>
+  </div>
+  <div class="col-lg-6">
+    <div class="card h-100"><div class="card-header">Önleme</div><div class="card-body">
+      <div class="form-check form-switch mb-3">
+        <input class="form-check-input" type="checkbox" name="auto_block" id="ab" {{ 'checked' if v.auto_block }}>
+        <label class="form-check-label" for="ab">Yüksek riskli kaynak IP'leri otomatik engelle</label>
+      </div>
+      <label class="form-label">Engelleme olasılık eşiği</label>
+      <input type="number" name="block_threshold" class="form-control mb-3" min="0.5" max="1" step="0.01" value="{{ v.block_threshold }}">
+      <label class="form-label">Kaç yüksek riskli akıştan sonra engellensin?</label>
+      <input type="number" name="block_after_hits" class="form-control mb-3" min="1" value="{{ v.block_after_hits }}">
+      <label class="form-label">Engel süresi (dakika)</label>
+      <input type="number" name="block_minutes" class="form-control" min="1" value="{{ v.block_minutes }}">
+      <div class="alert {{ 'alert-danger' if execute_fw else 'alert-secondary' }} small mt-3 mb-0">
+        Güvenlik duvarı modu: <strong>{{ 'GERÇEK (komutlar çalıştırılıyor)' if execute_fw else 'Simülasyon (dry-run)' }}</strong>.
+        Değiştirmek için <code>config.yaml → prevention.execute_firewall</code>.
+      </div>
+    </div></div>
+  </div>
+  <div class="col-12"><button class="btn btn-dark">Kaydet</button></div>
+</form>
+
+<div class="card mt-3" style="max-width: 980px"><div class="card-header">Bildirimler — saldırı olunca haber ver</div>
+  <div class="card-body">
+    <form method="post" action="{{ url_for('views.notify_settings') }}">
+      <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+      <div class="row g-3">
+        <div class="col-md-6">
+          <div class="form-check mb-1">
+            <input class="form-check-input" type="checkbox" name="windows" value="1" id="nwin" {{ 'checked' if notif.windows }}>
+            <label class="form-check-label" for="nwin"><strong>💻 Windows bildirimi</strong></label>
+          </div>
+          <div class="form-text mb-1">Ekranın sağ altında uyarı balonu çıkar; tıklayınca Uyarılar sayfası açılır.
+            {% if not notif.is_windows %}<span class="text-danger">(Yalnızca Windows'ta çalışır.)</span>{% endif %}</div>
+          <div class="form-check mb-3 ms-3">
+            <input class="form-check-input" type="checkbox" name="win_brand" value="1" id="nbrand" {{ 'checked' if notif.win_brand }}>
+            <label class="form-check-label small" for="nbrand">Gönderen adı "Zeki IDS" görünsün
+              <span class="text-secondary">(test bildirimi gelmezse bu kutuyu kaldırın)</span></label>
+          </div>
+          <div class="form-check mb-1">
+            <input class="form-check-input" type="checkbox" name="ntfy" value="1" id="nntfy" {{ 'checked' if notif.ntfy }}>
+            <label class="form-check-label" for="nntfy"><strong>📱 Telefon bildirimi (ntfy)</strong></label>
+          </div>
+          <label class="form-label small mt-2 mb-1">Kanal adı</label>
+          <div class="d-flex gap-2">
+            <input name="ntfy_topic" class="form-control form-control-sm" value="{{ notif.ntfy_topic }}" style="font-family:monospace">
+            <button class="btn btn-sm btn-outline-secondary" name="new_topic" value="1" title="Yeni rastgele ad üret">Yenile</button>
+          </div>
+        </div>
+        <div class="col-md-6 small">
+          <div class="fw-semibold mb-1">Telefona kurulum (1 kez, 2 dk)</div>
+          <ol class="ps-3 mb-3">
+            <li>Telefona <strong>ntfy</strong> uygulamasını indirin (Play Store / App Store).</li>
+            <li>Uygulamada <strong>+</strong> → <em>Konuya abone ol</em> → kanal adına
+              <code>{{ notif.ntfy_topic }}</code> yazın → <em>Abone ol</em>.</li>
+            <li>Soldaki kutuyu işaretleyip <strong>Kaydet</strong>, sonra <strong>Test bildirimi gönder</strong>.</li>
+          </ol>
+          <label class="form-label mb-1">Hangi uyarılar bildirilsin?</label>
+          <select name="min_severity" class="form-select form-select-sm">
+            {% for k, lbl in [('düşük','Hepsi (düşük ve üstü)'), ('orta','Orta ve üstü (port taraması dahil)'),
+                              ('yüksek','Yüksek ve üstü'), ('kritik','Yalnızca kritik')] %}
+              <option value="{{ k }}" {{ 'selected' if notif.min_severity == k }}>{{ lbl }}</option>
+            {% endfor %}
+          </select>
+          <div class="text-secondary mt-1">Aynı saldırgan + aynı tür için 5 dk içinde tekrar bildirim gönderilmez.</div>
+        </div>
+      </div>
+      <div class="mt-3"><button class="btn btn-dark">Kaydet</button></div>
+    </form>
+    <hr>
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 small">
+      <div>Açık kanallar: <strong>{{ notif.channels|join(', ') or 'yok' }}</strong> · Gönderilen: {{ notif.sent }}
+        {% if notif.last_error %}<div class="text-danger">Son hata: {{ notif.last_error }}</div>{% endif %}</div>
+      <form method="post" action="{{ url_for('views.notify_test') }}">
+        <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+        <button class="btn btn-outline-dark">Test bildirimi gönder</button>
+      </form>
+    </div>
+  </div></div>
+
+<div class="card mt-3" style="max-width: 980px"><div class="card-header">REST API (dış sistem entegrasyonu)</div>
+  <div class="card-body small">
+    API anahtarı: <code>{{ api_key }}</code>
+    <div class="text-secondary mt-1">İsteklerde <code>X-API-Key</code> başlığıyla gönderin. Uç noktalar:
+      <code>GET /api/v1/durum</code> · <code>POST /api/v1/tahmin</code> · <code>GET /api/v1/uyarilar</code>.
+      Örnek: <code>scripts/api_ornek.py</code></div>
+  </div></div>
+{% endblock %}

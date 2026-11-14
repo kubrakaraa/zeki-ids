@@ -1,0 +1,124 @@
+{% extends "base.html" %}
+{% from "_macros.html" import sev %}
+{% block title %}Dosya Analizi{% endblock %}
+{% block content %}
+<h1 class="h4 mb-3">Dosya Tabanlı Saldırı Tespiti</h1>
+<div class="row g-3">
+  <div class="col-lg-4">
+    <div class="card"><div class="card-body">
+      {% if not detector %}
+        <div class="alert alert-warning small">Model yüklü değil: {{ load_error }}</div>
+      {% endif %}
+      <form method="post" enctype="multipart/form-data">
+        <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+        <label class="form-label">Ağ akışı CSV dosyası</label>
+        <input type="file" name="file" accept=".csv" class="form-control mb-2" required>
+        <div class="form-text mb-3">UNSW-NB15 sütun yapısında olmalı. <code>label</code> sütunu varsa
+          model performansı da hesaplanır; <code>srcip</code> varsa önleme modülü IP bazlı karar verir.
+          Deneme için: <code>data/raw/sample_upload.csv</code></div>
+        <div class="form-check mb-3">
+          <input class="form-check-input" type="checkbox" name="save" value="1" id="save" checked>
+          <label class="form-check-label" for="save">Sonuçları veritabanına kaydet ve uyarı üret</label>
+        </div>
+        <button class="btn btn-dark w-100" {{ 'disabled' if not detector }}>Analiz et</button>
+      </form>
+      {% if detector %}<div class="small text-secondary mt-3">Model: {{ detector.display_name }} · eşik {{ detector.threshold }}</div>{% endif %}
+    </div></div>
+    <div class="card mt-3"><div class="card-header">Log dosyası analizi</div><div class="card-body">
+      <form method="post" action="{{ url_for('views.analyze_log') }}" enctype="multipart/form-data">
+        <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+        <input type="file" name="logfile" accept=".log,.txt,.csv,*" class="form-control mb-2" required>
+        <div class="form-text mb-3">Linux <code>auth.log</code> (SSH kaba kuvvet), Apache/Nginx
+          <code>access.log</code> (SQLi, XSS, dizin gezinme, tarama) veya Windows Güvenlik günlüğü CSV
+          (EventID 4625). Deneme için: <code>data/raw/ornek_loglar/</code></div>
+        <div class="form-check mb-3">
+          <input class="form-check-input" type="checkbox" name="save" value="1" id="lsave" checked>
+          <label class="form-check-label" for="lsave">Bulguları kaydet ve önleme modülüne gönder</label>
+        </div>
+        <button class="btn btn-outline-dark w-100">Logu analiz et</button>
+      </form>
+    </div></div>
+  </div>
+
+  {% if log_summary %}
+  <div class="col-lg-8">
+    <div class="card mb-3"><div class="card-header">{{ log_summary.file }} — {{ log_summary.kind }}</div>
+      <div class="card-body">
+        <div class="row text-center g-2 mb-3">
+          <div class="col kpi"><div class="label">Satır</div><div class="value">{{ '{:,}'.format(log_summary.lines) }}</div></div>
+          <div class="col kpi"><div class="label">Bulgu</div><div class="value attack">{{ log_summary.total }}</div></div>
+          <div class="col kpi"><div class="label">Süre</div><div class="value">{{ log_summary.seconds }} sn</div></div>
+          {% for a, n in log_summary.actions.items() %}
+          <div class="col kpi"><div class="label">{{ a }}</div><div class="value">{{ n }}</div></div>
+          {% endfor %}
+        </div>
+        <div class="small mb-2"><strong>Kurallar:</strong>
+          {% for r, n in log_summary.by_rule.items() %}<span class="badge text-bg-secondary me-1">{{ r }}: {{ n }}</span>{% else %}bulgu yok{% endfor %}</div>
+        <div class="small"><strong>En çok bulgu üreten IP'ler:</strong>
+          {% for ip, n in log_summary.top_ips %}<code class="me-2">{{ ip }} ({{ n }})</code>{% endfor %}</div>
+      </div></div>
+    {% if findings %}
+    <div class="card"><div class="card-body p-0"><div class="table-responsive">
+      <table class="table table-sm mb-0 small">
+        <thead><tr><th>Satır</th><th>Kaynak IP</th><th>Kural</th><th>Kategori</th><th>Önem</th><th>Ayrıntı</th></tr></thead>
+        <tbody>{% for f in findings %}
+          <tr><td>{{ f.line_no or '' }}</td><td><code>{{ f.src_ip or '-' }}</code></td><td>{{ f.rule }}</td>
+            <td>{{ f.attack_cat }}</td><td>{{ sev(f.severity) }}</td><td>{{ f.detail }}</td></tr>
+        {% endfor %}</tbody>
+      </table></div></div></div>
+    {% endif %}
+  </div>
+  {% endif %}
+
+  {% if summary %}
+  <div class="col-lg-8">
+    <div class="card mb-3"><div class="card-header d-flex justify-content-between align-items-center">
+      <span>{{ summary.file }}</span>
+      <a class="btn btn-sm btn-outline-dark" href="{{ url_for('views.analyze_download', token=token) }}">Sonuçları indir (CSV)</a>
+    </div>
+      <div class="card-body">
+        <div class="row text-center g-2">
+          <div class="col kpi"><div class="label">Satır</div><div class="value">{{ '{:,}'.format(summary.rows) }}</div></div>
+          <div class="col kpi"><div class="label">Saldırı</div><div class="value attack">{{ '{:,}'.format(summary.attacks) }}</div></div>
+          <div class="col kpi"><div class="label">Oran</div><div class="value">{{ '%.1f'|format(100*summary.attacks/summary.rows) }}%</div></div>
+          <div class="col kpi"><div class="label">Kural eşleşmesi</div><div class="value">{{ summary.rule_hits }}</div></div>
+          <div class="col kpi"><div class="label">Süre / akış</div><div class="value">{{ summary.per_row_ms }}<small class="fs-6"> ms</small></div></div>
+        </div>
+        <div class="row mt-3 small">
+          <div class="col-md-6"><strong>Saldırı türleri</strong>
+            <ul class="mb-0">{% for k, v in summary.by_cat.items() %}<li>{{ k }}: {{ v }}</li>{% endfor %}</ul></div>
+          <div class="col-md-6"><strong>Önem dağılımı</strong>
+            <ul class="mb-0">{% for k, v in summary.by_sev.items() %}<li>{{ k }}: {{ v }}</li>{% endfor %}</ul></div>
+        </div>
+        {% if perf %}
+        <hr><strong class="small">Etiketli veri üzerinde performans</strong>
+        <table class="table table-sm mt-2 mb-0"><tr>
+          {% for k, lbl in [('accuracy','Doğruluk'),('precision','Kesinlik'),('recall','Duyarlılık'),('specificity','Özgüllük'),('f1','F1'),('roc_auc','ROC-AUC')] %}
+            <th>{{ lbl }}</th>{% endfor %}</tr><tr>
+          {% for k in ['accuracy','precision','recall','specificity','f1','roc_auc'] %}
+            <td class="num">{{ '%.4f'|format(perf[k]) }}</td>{% endfor %}</tr></table>
+        <div class="small text-secondary mt-2">Tablo YZ modelinin (eşik {{ detector.threshold }}) sonuçlarıdır.
+          Kural + YZ birleşik <strong>Nihai Karar</strong> doğruluğu: <strong>{{ '%.4f'|format(perf.hybrid_accuracy) }}</strong></div>
+        {% endif %}
+      </div>
+    </div>
+    <div class="card"><div class="card-header">İlk 200 satır</div>
+      <div class="table-responsive" style="max-height:480px">
+        <table class="table table-sm mb-0">
+          <thead class="sticky-top bg-white"><tr>{% for c in cols %}<th>{{ col_labels.get(c, c) }}</th>{% endfor %}</tr></thead>
+          <tbody>
+          {% for r in preview %}
+            <tr class="{{ 'table-danger' if r.tahmin_is_attack else '' }}">
+              {% for c in cols %}
+                <td class="{{ 'mono' if c in ('srcip',) }}">{% if c=='tahmin_severity' %}{{ sev(r[c]) }}{% elif c=='tahmin_is_attack' %}{{ 'Saldırı' if r[c] else 'Normal' }}{% else %}{{ r[c] if r[c] is not none else '' }}{% endif %}</td>
+              {% endfor %}
+            </tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

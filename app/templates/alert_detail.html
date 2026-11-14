@@ -1,0 +1,122 @@
+{% extends "base.html" %}
+{% from "_macros.html" import sev %}
+{% block title %}Uyarı #{{ a.id }}{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+  <div>
+    <a href="{{ url_for('views.alerts') }}" class="small">← Uyarılar</a>
+    <h1 class="h4 mb-1 mt-1">Uyarı #{{ a.id }} — {{ a.attack_cat or 'Saldırı' }} {{ sev(a.severity) }}</h1>
+    <div class="small text-secondary">{{ a.ts.replace('T', ' ') }}{% if source %} · Kaynak: {{ source }}{% endif %}
+      · Durum: {% if a.acknowledged %}<strong>onaylandı</strong> ({{ a.ack_by }}, {{ (a.ack_at or '').replace('T',' ') }}){% else %}<strong>açık</strong>{% endif %}</div>
+  </div>
+  {% if g.user.role == 'admin' %}
+  <div class="d-flex gap-2">
+    {% if not a.acknowledged %}
+    <form method="post" action="{{ url_for('views.ack_alert', alert_id=a.id) }}">
+      <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+      <button class="btn btn-outline-success">✓ Onayla</button>
+    </form>
+    {% endif %}
+    {% if a.src_ip %}
+      {% if summary and summary.block and summary.block.active %}
+      <form method="post" action="{{ url_for('views.unblock', ip=a.src_ip) }}">
+        <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+        <input type="hidden" name="next" value="{{ request.path }}">
+        <button class="btn btn-outline-secondary">Engeli kaldır</button>
+      </form>
+      {% else %}
+      <form method="post" action="{{ url_for('views.blocked') }}"
+            onsubmit="return confirm('{{ a.src_ip }} adresi 60 dakika engellensin mi?')">
+        <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+        <input type="hidden" name="ip" value="{{ a.src_ip }}">
+        <input type="hidden" name="minutes" value="60">
+        <input type="hidden" name="reason" value="Uyarı #{{ a.id }} üzerinden manuel engelleme">
+        <input type="hidden" name="next" value="{{ request.path }}">
+        <button class="btn btn-danger">🛡️ IP'yi engelle</button>
+      </form>
+      {% endif %}
+    {% endif %}
+  </div>
+  {% endif %}
+</div>
+
+<div class="card mb-3"><div class="card-body">
+  <div class="fw-semibold mb-1">Ne oldu?</div>
+  <div>{{ a.message }}</div>
+  {% if cat_desc %}<div class="small text-secondary mt-2"><strong>{{ a.attack_cat }}:</strong> {{ cat_desc }}</div>{% endif %}
+</div></div>
+
+<div class="row g-3 mb-3">
+  <div class="col-lg-7">
+    <div class="card h-100"><div class="card-header">Karar nasıl verildi? (Nihai Karar Motoru)</div>
+      <div class="card-body">
+        <div class="row g-2 text-center mb-3">
+          <div class="col kpi"><div class="label">Kural (imza)</div>
+            <div class="value {{ 'attack' if rule }}" style="font-size:1.15rem">{{ rule or '—' }}</div></div>
+          <div class="col kpi"><div class="label">Yapay zekâ</div>
+            <div class="value" style="font-size:1.15rem">{{ '%%%.1f'|format(votes.ai*100) if votes.ai is not none else '—' }}</div></div>
+          <div class="col kpi"><div class="label">Anomali</div>
+            <div class="value" style="font-size:1.15rem">{{ '%%%.1f'|format(votes.anomaly*100) if votes.anomaly is not none else '—' }}</div></div>
+          <div class="col kpi"><div class="label">Nihai risk</div>
+            <div class="value attack" style="font-size:1.15rem">{{ '%%%.1f'|format(det.probability*100) if det else '—' }}</div></div>
+        </div>
+        {% if votes.ai is not none %}
+        <div class="small mb-1">Yapay zekâ saldırı olasılığı</div>
+        <div class="progress-track" style="border-radius:6px;height:8px;overflow:hidden;margin-bottom:10px">
+          <div style="height:100%;width:{{ (votes.ai*100)|round }}%;background:#f87171"></div></div>
+        {% endif %}
+        {% if votes.anomaly is not none %}
+        <div class="small mb-1">Ağın normal trafiğinden sapma (anomali)</div>
+        <div class="progress-track" style="border-radius:6px;height:8px;overflow:hidden;margin-bottom:10px">
+          <div style="height:100%;width:{{ (votes.anomaly*100)|round }}%;background:#f59e0b"></div></div>
+        {% endif %}
+        <div class="small text-secondary">
+          Karar yöntemi: <strong>{{ votes.method or '-' }}</strong>{% if votes.model %} · Model: {{ votes.model }}{% endif %}
+          {% if votes.note %}<br>Not: {{ votes.note }}{% endif %}
+        </div>
+        {% if rule_desc %}
+        <div class="alert alert-info small mt-3 mb-0"><strong>{{ rule }} kuralı:</strong> {{ rule_desc }}</div>
+        {% endif %}
+      </div></div>
+  </div>
+  <div class="col-lg-5">
+    <div class="card h-100"><div class="card-header">Bağlantı bilgileri</div>
+      <div class="card-body small">
+        <table class="table table-sm mb-0">
+          <tr><th>Kaynak IP</th><td class="mono">{{ a.src_ip or '-' }}</td></tr>
+          <tr><th>Hedef IP</th><td class="mono">{{ (det.dst_ip if det else None) or '-' }}</td></tr>
+          <tr><th>Protokol / servis</th><td>{{ (det.proto if det else None) or '-' }} / {{ (det.service if det else None) or '-' }}</td></tr>
+          <tr><th>Alınan aksiyon</th><td>{{ (det.action if det else None) or '-' }}</td></tr>
+          {% if det and det.true_label %}<tr><th>Gerçek etiket</th><td>{{ det.true_label }}</td></tr>{% endif %}
+          {% if summary %}
+          <tr><th>Bu IP'den akış</th><td>{{ summary.total or 0 }} (saldırı: {{ summary.attacks or 0 }})</td></tr>
+          <tr><th>İlk / son görülme</th><td class="mono">{{ (summary.first_seen or '-')[11:19] }} / {{ (summary.last_seen or '-')[11:19] }}</td></tr>
+          <tr><th>Engel durumu</th><td>
+            {% if summary.block and summary.block.active %}<span class="badge text-bg-danger">engelli</span>
+              <span class="text-secondary">bitiş {{ (summary.block.expires_at or '-').replace('T',' ')[:16] }}</span>
+            {% else %}<span class="badge text-bg-secondary">engelli değil</span>{% endif %}</td></tr>
+          {% endif %}
+        </table>
+      </div></div>
+  </div>
+</div>
+
+<div class="row g-3">
+  <div class="col-lg-5">
+    <div class="card h-100"><div class="card-header">Önerilen adımlar</div>
+      <div class="card-body small"><ol class="ps-3 mb-0">{% for x in advice %}<li class="mb-1">{{ x }}</li>{% endfor %}</ol></div></div>
+  </div>
+  <div class="col-lg-7">
+    <div class="card h-100"><div class="card-header">Bu kaynağın diğer uyarıları</div>
+      <div class="card-body p-0"><div class="table-responsive">
+        <table class="table table-sm mb-0 small">
+          <thead><tr><th>#</th><th>Zaman</th><th>Önem</th><th>Tür</th><th>Mesaj</th></tr></thead>
+          <tbody>{% for h in history %}
+            <tr><td><a href="{{ url_for('views.alert_detail', alert_id=h.id) }}">{{ h.id }}</a></td>
+              <td class="mono text-nowrap">{{ h.ts[11:19] }}</td><td>{{ sev(h.severity) }}</td>
+              <td>{{ h.attack_cat }}</td><td>{{ h.message }}</td></tr>
+          {% else %}<tr><td colspan="5" class="text-secondary p-3">Bu kaynaktan başka uyarı yok.</td></tr>{% endfor %}
+          </tbody></table></div></div></div>
+  </div>
+</div>
+{% endblock %}

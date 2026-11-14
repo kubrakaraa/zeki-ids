@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% from "_macros.html" import sev %}
+{% block title %}Tespitler{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+  <h1 class="h4 mb-0">Tespit Kayıtları <span class="text-secondary fs-6">(son 500)</span></h1>
+  <div class="d-flex gap-2 align-items-center">
+  <a class="btn btn-sm btn-outline-dark" href="{{ url_for('views.export', what='tespitler', fmt='xlsx') }}">Excel</a>
+  <a class="btn btn-sm btn-outline-dark" href="{{ url_for('views.export', what='tespitler', fmt='csv') }}">CSV</a>
+  <form class="d-flex gap-2" method="get">
+    <select name="kaynak" class="form-select form-select-sm" onchange="this.form.submit()">
+      <option value="">Tüm kaynaklar</option>
+      <option value="stream" {{ 'selected' if src=='stream' }}>Simülasyon</option>
+      <option value="file" {{ 'selected' if src=='file' }}>Dosya analizi</option>
+      <option value="live" {{ 'selected' if src=='live' }}>Gerçek ağ</option>
+      <option value="log" {{ 'selected' if src=='log' }}>Log analizi</option>
+      <option value="api" {{ 'selected' if src=='api' }}>REST API</option>
+    </select>
+    <div class="form-check form-switch text-nowrap mt-1">
+      <input class="form-check-input" type="checkbox" name="saldiri" value="1" id="s" {{ 'checked' if only }} onchange="this.form.submit()">
+      <label class="form-check-label small" for="s">Sadece saldırılar</label>
+    </div>
+  </form>
+  </div>
+</div>
+<div class="card">
+  <div class="table-responsive">
+    <table class="table table-sm table-hover mb-0">
+      <thead><tr><th>Zaman</th><th>Kaynak</th><th>Kaynak IP</th><th>Hedef IP</th><th>Protokol</th><th>Servis</th>
+        <th class="num">Olasılık</th><th>Karar</th><th>Tür</th><th>Önem</th><th>Gerçek etiket</th><th>Aksiyon</th></tr></thead>
+      <tbody>
+      {% for r in rows %}
+        <tr>
+          <td class="mono text-nowrap">{{ r.ts[11:] }}</td>
+          <td>{{ {'stream': 'simülasyon', 'live': 'gerçek ağ', 'file': 'dosya', 'log': 'log', 'api': 'API'}.get(r.source, r.source) }}</td>
+          <td class="mono">{{ r.src_ip or '-' }}</td><td class="mono">{{ r.dst_ip or '-' }}</td>
+          <td>{{ r.proto or '' }}</td><td>{{ r.service or '' }}</td>
+          <td class="num">{{ '%.3f'|format(r.probability) }}</td>
+          <td>{% if r.is_attack %}<span class="text-danger fw-semibold">Saldırı</span>{% else %}Normal{% endif %}</td>
+          <td>{{ r.attack_cat if r.is_attack else '' }}</td>
+          <td>{{ sev(r.severity) }}</td>
+          <td class="small {{ 'text-danger' if r.true_label and ((r.true_label=='Normal') == (r.is_attack==1)) }}">{{ r.true_label or '' }}</td>
+          <td class="small">{{ r.action or '' }}</td>
+        </tr>
+      {% else %}
+        <tr><td colspan="12" class="text-secondary p-3">Kayıt yok. Panodan simülasyonu başlatın veya bir dosya analiz edin.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+<p class="small text-secondary mt-2">Kırmızı gerçek etiket = modelin yanlış sınıflandırdığı akış.</p>
+{% endblock %}

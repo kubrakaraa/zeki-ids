@@ -1,0 +1,15 @@
+.venv/
+__pycache__/
+.pytest_cache/
+*.pyc
+data/raw/*.csv
+data/raw/*.txt
+data/raw/CICIDS2017/
+data/results/
+data/*.db*
+artifacts/*
+!artifacts/.gitkeep
+.ipynb_checkpoints/
+data/api_key
+data/secret_key
+data/logs/

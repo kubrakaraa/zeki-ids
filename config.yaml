@@ -1,0 +1,180 @@
+# =====================================================================
+#  Zeki Saldırı Tespit ve Önleme Sistemi — Ana yapılandırma dosyası
+#  Tüm yollar proje kök dizinine göredir.
+# =====================================================================
+
+dataset:
+  # unsw_nb15 | synthetic (synthetic yalnızca kurulum denemesi içindir)
+  name: unsw_nb15
+  train_path: data/raw/UNSW_NB15_training-set.csv
+  test_path: data/raw/UNSW_NB15_testing-set.csv
+  # Model güncelleme: yöneticinin arayüzden eklediği etiketli veriler (UNSW biçimi)
+  extra_train_dir: data/raw/extra
+  # UNSW-NB15 bölme yöntemi:
+  #   official : resmi eğitim (175.341) / test (82.332) ayrımı — daha zor, daha gerçekçi
+  #   random   : ikisi birleştirilip %70/%30 rastgele bölünür — literatürde yaygın, daha iyimser
+  unsw_split: official
+  # Veri büyükse hızlı denemeler için örnekleme oranı (1.0 = tamamı)
+  sample_frac: 1.0
+
+# binary: Normal / Saldırı      multiclass: saldırı kategorisi (DoS, Exploits, ...)
+task: binary
+
+preprocess:
+  scaler: minmax            # minmax | standard
+  log_transform: true       # çarpık sayısal sütunlara log1p uygula
+  onehot_min_frequency: 50  # nadir kategoriler "infrequent" olarak birleştirilir
+  val_size: 0.15
+  smote: true               # TÜBİTAK risk planı: SMOTE ile dengeleme
+  random_state: 42
+
+models:
+  # --- Referans (baseline) modeller: karşılaştırmalı analiz için ---
+  logistic_regression:
+    enabled: true
+  mlp:                      # sığ yapay sinir ağı (CNN-LSTM ile kıyas için)
+    enabled: true
+    hidden: [128, 64]
+  # --- Önerilen modeller ---
+  decision_tree:            # IntruDTree (Sarker vd., 2020) temel çizgisi
+    enabled: true
+    max_depth: 20
+  random_forest:
+    enabled: true
+    n_estimators: 200
+    max_depth: null
+  xgboost:
+    enabled: true
+    n_estimators: 300
+    max_depth: 8
+    learning_rate: 0.1
+  lightgbm:                 # AI@NTDS (Wang vd., 2022): lr=0.1, num_leaves=31
+    enabled: true
+    n_estimators: 300
+    num_leaves: 31
+    learning_rate: 0.1
+  cnn_lstm:                 # Thaljaoui (2025), Susilo vd. (2025)
+    enabled: true
+    epochs: 30
+    batch_size: 256
+    kernel_size: 3
+    filters: [64, 128]
+    lstm_units: 64
+    dropout: 0.3
+    learning_rate: 0.001
+    patience: 5
+  ensemble:                 # Vellela vd. (2024) — soft voting
+    enabled: true
+    members: [xgboost, mlp, cnn_lstm]   # farklı yapıda 3 üye: ağaç + sığ sinir ağı + derin öğrenme
+
+detection:
+  active_model: ensemble    # arayüzden değiştirilebilir
+  threshold: 0.5            # saldırı olasılığı eşiği
+
+prevention:
+  auto_block: true          # yüksek riskli kaynak IP'leri otomatik engelle
+  block_threshold: 0.90     # bu olasılığın üzerindeki saldırılar engellemeye aday
+  block_after_hits: 3       # aynı IP'den bu kadar yüksek riskli akış gelirse engelle
+  block_minutes: 60
+  # false: sadece veritabanına yazar ve komutu loglar (güvenli, varsayılan)
+  # true : işletim sistemi güvenlik duvarına gerçekten kural ekler (yönetici yetkisi gerekir)
+  execute_firewall: false
+
+stream:
+  rows_per_second: 20
+  batch_size: 20
+  # data/raw/UNSW-NB15_1..4.csv varsa canlı akış bu ham kayıtlardan, GERÇEK IP'lerle oynatılır
+  use_raw_files: true
+  raw_rows: 30000          # oynatılacak akış sayısı
+  # contiguous: gerçek zaman sırasıyla ardışık blok (gerçekçi; kural motoru çalışır)
+  # stratified: istenen saldırı oranında rastgele örneklem
+  raw_sampling: contiguous
+  raw_attack_ratio: 0.25   # tercih edilen en düşük saldırı oranı
+
+# ---------------------------------------------------------------------
+# OTOMATİK BİLDİRİM (Windows + telefon/ntfy — ayarlar arayüzden: Ayarlar → Bildirimler)
+# ---------------------------------------------------------------------
+notifications:
+  enabled: false               # true yapınca aşağıdaki kanallardan bildirim gönderilir
+  min_severity: orta           # düşük | orta | yüksek | kritik — bu ve üstü bildirilir (arayüzden de değişir)
+  cooldown_seconds: 300        # aynı kaynak+tür için tekrar bildirim aralığı
+  max_per_minute: 6            # dakikada en fazla bildirim (yağmur koruması)
+  sources: [live, log, api]    # hangi kaynaklardan bildirim gelsin (stream=simülasyon, file=dosya analizi)
+  ntfy_server: https://ntfy.sh # telefon bildirimi sunucusu (Windows/telefon ayarları arayüzden yapılır)
+
+# ---------------------------------------------------------------------
+# NİHAİ KARAR MOTORU (Final Decision Engine) — üç modun ortak karar katmanı
+# ---------------------------------------------------------------------
+decision:
+  ai_threshold: 0.5            # YZ (ensemble) saldırı olasılığı eşiği
+  weights:                     # risk skoru ağırlıkları (kural yalnızca tetiklenince sayılır)
+    rule: 0.5
+    ai: 0.35
+    anomaly: 0.15
+
+# ---------------------------------------------------------------------
+# GERÇEK AĞ MODU (Real Network Mode) — kendi ağ kartından canlı trafik
+# Gereken: Npcap (https://npcap.com) + pip install scapy
+# ---------------------------------------------------------------------
+live:
+  log_files: []               # canlı izlenecek log dosyaları, ör. ["C:/nginx/logs/access.log"]
+  bpf_filter: "ip or ip6"      # yakalama filtresi (Wireshark/BPF sözdizimi)
+  flow_idle_timeout: 10        # sn — bu süre paket gelmeyen akış kapanır
+  flow_active_timeout: 60      # sn — uzun bağlantılar bu sürede bir değerlendirilir
+  # YZ anomali modeli: önce ağın normal trafiği öğrenilir
+  baseline_flows: 500          # temel çizgi için toplanacak akış sayısı
+  anomaly_contamination: 0.01  # normal trafikte beklenen aykırı oran
+  anomaly_threshold: 0.75      # 0-1; üstü "temel çizgi dışı" (0.5 = sınır, 0.75 = belirgin sapma)
+  require_ml_agreement: true   # anomali + UNSW modeli birlikte "saldırı" demeli (az yanlış alarm)
+  supervised_threshold: 0.9    # canlı ağda UNSW modelinin "saldırı" olasılık eşiği (alan kayması → yüksek)
+  # Bu servislerle kurulan istemci oturumlarında (yerel geçici port ↔ uzak servis portu)
+  # yalnızca YZ/anomali kararı uyarı üretmez; kural motoru yine çalışır.
+  trusted_service_ports: [80, 443, 853, 993, 995, 5223, 5228]
+  never_block: []              # asla engellenmeyecek IP'ler (kendi IP'lerin otomatik eklenir)
+  rules:                       # imza/kural eşikleri
+    portscan_ports: 15         # 5 dk içinde aynı hedefte 15 farklı port (Zeek varsayılanı)
+    portscan_window: 300
+    hostsweep_hosts: 25        # 5 dk içinde 25 farklı makine (Zeek varsayılanı)
+    hostsweep_window: 300
+    synflood_count: 200
+    synflood_window: 5
+    icmpflood_count: 100
+    icmpflood_window: 5
+    rstspike_count: 50         # 5 sn içinde bir makineye dönen TCP RST sayısı
+    rstspike_window: 5
+    bruteforce_attempts: 5     # 120 sn içinde 5 bağlantı (Emerging Threats SSH Scan kuralı)
+    bruteforce_window: 120
+    cooldown: 60               # aynı kural+kaynak için uyarı tekrar aralığı (sn)
+
+app:
+  # "degistir-beni..." ile başlıyorsa ilk çalıştırmada rastgele anahtar üretilir (data/secret_key)
+  secret_key: degistir-beni-uzun-rastgele-bir-anahtar
+  session_minutes: 30            # bu süre işlem yapılmazsa oturum kapanır
+  api_key: ""                # boş bırakılırsa data/api_key dosyasında otomatik üretilir
+  force_password_change: true    # varsayılan/sıfırlanmış şifreler ilk girişte değiştirilmeli
+  db_path: data/ids.db
+  artifacts_dir: artifacts
+  host: 127.0.0.1
+  port: 5000
+
+# ---------------------------------------------------------------- log analizi
+logs:
+  ssh_fail_count: 5       # pencere içinde bu kadar başarısız SSH girişi → BruteForce
+  win_fail_count: 5       # Windows EventID 4625 eşiği
+  http404_count: 30       # pencere içinde bu kadar 404 → dizin taraması
+  window_seconds: 60
+
+# ---------------------------------------------------------------------
+# GRİ KURT OPTİMİZASYONU (GWO) İLE ÖZELLİK SEÇİMİ
+# python -m scripts.gwo_secim  (sonuçlar: artifacts/feature_selection)
+# ---------------------------------------------------------------------
+feature_selection:
+  wolves: 10              # kurt (aday çözüm) sayısı
+  iterations: 30          # tur sayısı
+  error_weight: 0.999     # uygunluk = 0.999·hata + 0.001·(seçilen/toplam) — özellik azaltma cezası küçük
+  fitness_model: lightgbm # seçim sırasında kullanılan hızlı model (yoksa decision_tree)
+  train_samples: 30000    # seçimde kullanılan eğitim örneği (hız için tabakalı alt örnek)
+  val_samples: 10000      # seçimde kullanılan doğrulama örneği
+  min_features: 15       # en az bu kadar özellik seçilir
+  metric: f1              # hata = 1 − F1 (kesinlik ve duyarlılığı birlikte gözetir)
+  random_state: 42

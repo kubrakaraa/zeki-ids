@@ -1,0 +1,10 @@
+Keywords,Date and Time,Source,Event ID,Task Category,Message
+Audit Failure,09.10.2026 12:00:00,Microsoft-Windows-Security-Auditing,4625,Logon,"An account failed to log on. Source Network Address: 10.0.0.66"
+Audit Failure,09.10.2026 12:00:05,Microsoft-Windows-Security-Auditing,4625,Logon,"An account failed to log on. Source Network Address: 10.0.0.66"
+Audit Failure,09.10.2026 12:00:10,Microsoft-Windows-Security-Auditing,4625,Logon,"An account failed to log on. Source Network Address: 10.0.0.66"
+Audit Failure,09.10.2026 12:00:15,Microsoft-Windows-Security-Auditing,4625,Logon,"An account failed to log on. Source Network Address: 10.0.0.66"
+Audit Failure,09.10.2026 12:00:20,Microsoft-Windows-Security-Auditing,4625,Logon,"An account failed to log on. Source Network Address: 10.0.0.66"
+Audit Failure,09.10.2026 12:00:25,Microsoft-Windows-Security-Auditing,4625,Logon,"An account failed to log on. Source Network Address: 10.0.0.66"
+Audit Failure,09.10.2026 12:00:30,Microsoft-Windows-Security-Auditing,4625,Logon,"An account failed to log on. Source Network Address: 10.0.0.66"
+Audit Failure,09.10.2026 12:00:35,Microsoft-Windows-Security-Auditing,4625,Logon,"An account failed to log on. Source Network Address: 10.0.0.66"
+Audit Success,09.10.2026 12:01:00,Microsoft-Windows-Security-Auditing,4624,Logon,"An account was successfully logged on."

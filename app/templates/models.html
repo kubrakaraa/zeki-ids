@@ -1,0 +1,104 @@
+{% extends "base.html" %}
+{% block title %}Model Yönetimi{% endblock %}
+{% block content %}
+<h1 class="h4 mb-1">Model Yönetimi</h1>
+<p class="text-secondary small">Model güncelleme ve öğrenme mekanizması: yeni etiketli veri ekleyin, modelleri panelden
+  yeniden eğitin; tamamlanınca tespit motoru yeni modelleri otomatik yükler.</p>
+
+<div class="row g-3 mb-3">
+  <div class="col-lg-5">
+    <div class="card h-100"><div class="card-header">Yeniden eğit</div><div class="card-body">
+      <form method="post" action="{{ url_for('views.models_train') }}">
+        <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+        <label class="form-label">Görev</label>
+        <select name="task" class="form-select mb-3">
+          <option value="binary">İkili (Normal / Saldırı)</option>
+          <option value="multiclass">Çok sınıflı (saldırı türü)</option>
+          <option value="both">İkisi de</option>
+        </select>
+        <label class="form-label">Modeller</label>
+        {% for key, name in models %}
+          <div class="form-check mb-1">
+            <input class="form-check-input" type="checkbox" name="models" value="{{ key }}" id="m_{{ key }}"
+                   {{ 'checked' if key in ('random_forest','xgboost','lightgbm','ensemble') and available[key] }}
+                   {{ 'disabled' if not available[key] }}>
+            <label class="form-check-label" for="m_{{ key }}">{{ name }}{% if not available[key] %}
+              <span class="text-secondary small">(kütüphane yok)</span>{% endif %}</label>
+          </div>
+        {% endfor %}
+        <label class="form-label mt-2">CNN-LSTM epoch</label>
+        <input type="number" name="epochs" value="10" min="1" class="form-control mb-3">
+        <button class="btn btn-dark w-100" {{ 'disabled' if job.running }}>Eğitimi başlat</button>
+        <div class="form-text">Veri seti: <code>{{ dataset }}</code>. CNN-LSTM seçilirse süre uzar (20–60 dk).</div>
+      </form>
+    </div></div>
+  </div>
+  <div class="col-lg-7">
+    <div class="card h-100"><div class="card-header d-flex justify-content-between">
+      <span>Eğitim durumu</span><span id="jobState" class="badge text-bg-light">{{ job.state }}</span></div>
+      <div class="card-body">
+        <pre class="report" id="jobLog" style="height:290px;overflow:auto">{{ job.log|join('\n') or 'Henüz eğitim başlatılmadı.' }}</pre>
+      </div></div>
+  </div>
+</div>
+
+<div class="row g-3 mb-3">
+  <div class="col-lg-5">
+    <div class="card h-100"><div class="card-header">Etiketli veri ekle</div><div class="card-body">
+      <form method="post" action="{{ url_for('views.models_add_data') }}" enctype="multipart/form-data">
+        <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+        <input type="file" name="file" accept=".csv" class="form-control mb-2" required>
+        <div class="form-text mb-2">UNSW-NB15 sütun biçiminde, <code>label</code> (0 = normal, 1 = saldırı) ve isteğe bağlı
+          <code>attack_cat</code> sütunu olan CSV. Ör. kendi ağınızdan doğrulanmış kayıtlar.</div>
+        <button class="btn btn-outline-dark w-100">Ekle</button>
+      </form>
+      {% if extra %}
+      <table class="table table-sm mt-3 mb-0"><thead><tr><th>Dosya</th><th class="num">Satır</th><th></th></tr></thead>
+        <tbody>{% for e in extra %}<tr><td class="mono small">{{ e.name }}</td><td class="num">{{ e.rows }}</td><td>
+          <form method="post" action="{{ url_for('views.models_delete_data', name=e.name) }}">
+            <input type="hidden" name="_csrf" value="{{ csrf_token() }}"><button class="btn btn-sm btn-outline-danger py-0">Sil</button></form>
+        </td></tr>{% endfor %}</tbody></table>
+      {% endif %}
+    </div></div>
+  </div>
+  <div class="col-lg-7">
+    <div class="card h-100"><div class="card-header">Mevcut modeller (ikili) · aktif: <strong>{{ active }}</strong></div>
+      <div class="table-responsive"><table class="table table-sm mb-0">
+        <thead><tr><th>Model</th><th class="num">Doğruluk</th><th class="num">F1</th><th class="num">ROC-AUC</th><th class="num">Eğitim (sn)</th></tr></thead>
+        <tbody>{% for m in metrics.binary %}<tr class="{{ 'fw-semibold' if m.key == active }}"><td>{{ m.model }}</td>
+          <td class="num">{{ '%.4f'|format(m.accuracy) }}</td><td class="num">{{ '%.4f'|format(m.f1) }}</td>
+          <td class="num">{{ '%.4f'|format(m.roc_auc) }}</td><td class="num">{{ m.train_seconds }}</td></tr>
+        {% else %}<tr><td colspan="5" class="text-secondary">Eğitilmiş model yok.</td></tr>{% endfor %}</tbody>
+      </table></div>
+      <div class="card-body pt-2"><a class="small" href="{{ url_for('views.settings') }}">Aktif modeli Ayarlar'dan değiştirin →</a></div>
+    </div>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-header d-flex justify-content-between align-items-center"><span>Eğitim geçmişi (model performansının izlenmesi)</span>
+    <span class="d-flex gap-2"><a class="btn btn-sm btn-outline-dark" href="{{ url_for('views.export', what='egitim-gecmisi', fmt='xlsx') }}">Excel</a>
+    <a class="btn btn-sm btn-outline-dark" href="{{ url_for('views.export', what='egitim-gecmisi', fmt='csv') }}">CSV</a></span></div>
+  <div class="table-responsive"><table class="table table-sm mb-0">
+    <thead><tr><th>Tarih</th><th>Görev</th><th>Veri seti</th><th>Model</th><th class="num">Doğruluk</th><th class="num">F1</th><th class="num">ROC-AUC</th></tr></thead>
+    <tbody>{% for r in runs %}<tr><td class="mono">{{ r.ts.replace('T',' ') }}</td><td>{{ r.task }}</td><td>{{ r.dataset }}</td><td>{{ r.model }}</td>
+      <td class="num">{{ '%.4f'|format(r.metrics.accuracy) }}</td><td class="num">{{ '%.4f'|format(r.metrics.f1) }}</td>
+      <td class="num">{{ '%.4f'|format(r.metrics.roc_auc) }}</td></tr>
+    {% else %}<tr><td colspan="7" class="text-secondary">Kayıt yok.</td></tr>{% endfor %}</tbody></table></div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+async function poll() {
+  try {
+    const s = await (await fetch('{{ url_for("views.api_training") }}')).json();
+    const st = document.getElementById('jobState');
+    st.textContent = s.state; st.className = 'badge ' + ({'çalışıyor':'text-bg-warning','tamamlandı':'text-bg-success','hata':'text-bg-danger'}[s.state] || 'text-bg-light');
+    if (s.log.length) { const el = document.getElementById('jobLog'); el.textContent = s.log.join('\n'); el.scrollTop = el.scrollHeight; }
+    if (s.running) setTimeout(poll, 2000); else if (s.state === 'tamamlandı' && !window._reloaded) { window._reloaded = true; setTimeout(() => location.reload(), 1500); }
+  } catch (e) { setTimeout(poll, 4000); }
+}
+{% if job.running %}poll();{% endif %}
+document.querySelector('form[action$="egit"]').addEventListener('submit', () => setTimeout(poll, 1500));
+</script>
+{% endblock %}

@@ -1,0 +1,146 @@
+{% extends "base.html" %}
+{% block title %}Raporlar{% endblock %}
+{% block content %}
+{% set admin = g.user.role == 'admin' %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-1">
+  <h1 class="h4 mb-0">Model Performans Raporları</h1>
+  {% if admin %}<span class="d-flex gap-2">
+    <a class="btn btn-sm btn-dark" href="{{ url_for('views.pdf_report') }}">PDF rapor indir</a>
+    <a class="btn btn-sm btn-outline-dark" href="{{ url_for('views.export', what='model-sonuclari', fmt='xlsx') }}">Sonuçlar (Excel)</a>
+    <a class="btn btn-sm btn-outline-dark" href="{{ url_for('views.export', what='model-sonuclari', fmt='csv') }}">CSV</a></span>{% endif %}
+</div>
+<p class="text-secondary small">Başarı ölçütü (TÜBİTAK çalışma takvimi): test doğruluğu ≥ %90 ve ROC-AUC ≥ 0.95</p>
+
+{% if not tasks %}
+<div class="alert alert-info">Henüz rapor yok. <code>python -m scripts.train</code> ile modelleri eğitin.</div>
+{% endif %}
+
+{% if tez_imgs %}
+<div class="card mb-4">
+  <div class="card-header">Veri seti ve model özet grafikleri
+    <span class="text-secondary fw-normal small ms-2">UNSW-NB15 · <code>python -m scripts.tez_grafikleri</code></span></div>
+  <div class="card-body"><div class="row g-3">
+    {% for img in tez_imgs %}
+      <div class="col-md-6 col-xl-4">
+        <div class="small text-secondary mb-1">{{ tez_basliklar[img] }}</div>
+        <a href="{{ url_for('views.report_image', task='tez', name=img) }}" target="_blank">
+          <img class="report-img" src="{{ url_for('views.report_image', task='tez', name=img) }}" alt="{{ tez_basliklar[img] }}"></a>
+      </div>
+    {% endfor %}
+  </div></div>
+</div>
+{% endif %}
+
+{% for task, d in tasks.items() %}
+<div class="card mb-4">
+  <div class="card-header">
+    {{ 'İkili sınıflandırma (Normal / Saldırı)' if task.startswith('binary') else 'Çok sınıflı sınıflandırma (saldırı türü)' }}
+    {% if task.endswith('_rastgele') %}<span class="badge text-bg-info ms-1">rastgele %70/%30 bölme</span>
+    {% else %}<span class="badge text-bg-light ms-1">resmi eğitim/test ayrımı</span>{% endif %}
+    <span class="text-secondary fw-normal small ms-2">
+      {{ d.info.dataset }} · eğitim {{ '{:,}'.format(d.info.n_train or 0) }} · test {{ '{:,}'.format(d.info.n_test or 0) }}
+      · {{ d.info.n_features_model }} özellik · {{ d.info.trained_at }}</span>
+  </div>
+  <div class="table-responsive">
+    <table class="table table-sm mb-0">
+      <thead><tr><th>Model</th><th class="num">Doğruluk</th><th class="num">Kesinlik</th><th class="num">Duyarlılık</th>
+        <th class="num">Özgüllük</th><th class="num">F1</th><th class="num">ROC-AUC</th>
+        {% if admin %}<th class="num">FPR</th><th class="num">FNR</th><th class="num">Eğitim (sn)</th><th class="num">ms/akış</th>{% endif %}
+        <th>Hedef</th>{% if admin and task.startswith('binary') %}<th class="num" title="Eşik doğrulama verisiyle seçildi; test setine bakılmadı">Ayarlı eşik → doğruluk</th>{% endif %}</tr></thead>
+      <tbody>
+      {% for m in d.metrics %}
+        <tr>
+          <td>{{ m.model }}</td>
+          {% for k in ['accuracy','precision','recall','specificity','f1','roc_auc'] %}
+            <td class="num">{{ '%.4f'|format(m[k]) }}</td>{% endfor %}
+          {% if admin %}
+            <td class="num">{{ '%.4f'|format(m.fpr) }}</td><td class="num">{{ '%.4f'|format(m.fnr) }}</td>
+            <td class="num">{{ m.train_seconds }}</td><td class="num">{{ m.predict_ms_per_sample }}</td>
+          {% endif %}
+          <td>{% if m.meets_targets %}<span class="target-ok">✓ sağlandı</span>{% else %}<span class="target-no">✗</span>{% endif %}</td>
+          {% if admin and task.startswith('binary') %}<td class="num small">{% if m.tuned_threshold is defined %}{{ '%.2f'|format(m.tuned_threshold) }} → {{ '%.4f'|format(m.tuned_accuracy) }}{% endif %}</td>{% endif %}
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <div class="card-body">
+    <div class="row g-3">
+      {% for img in d.images if admin or img in ('comparison.png', 'roc_curves.png') %}
+        <div class="col-md-6 col-xl-4">
+          <div class="small text-secondary mb-1">{{ img[:-4].replace('_', ' ') }}</div>
+          <a href="{{ url_for('views.report_image', task=task, name=img) }}" target="_blank">
+            <img class="report-img" src="{{ url_for('views.report_image', task=task, name=img) }}" alt="{{ img }}"></a>
+        </div>
+      {% endfor %}
+    </div>
+    {% if admin and d.texts %}
+    <details class="mt-3"><summary class="fw-semibold">Sınıf bazlı ayrıntılı raporlar</summary>
+      <div class="row g-3 mt-1">
+      {% for name, t in d.texts.items() %}
+        <div class="col-lg-6"><div class="small fw-semibold">{{ name }}</div><pre class="report">{{ t }}</pre></div>
+      {% endfor %}
+      </div>
+    </details>
+    {% endif %}
+  </div>
+</div>
+{% endfor %}
+
+
+{% for key, st in stats.items() %}
+<div class="card mb-4">
+  <div class="card-header">İstatistiksel analiz (İş Paketi 5)
+    <span class="text-secondary fw-normal small ms-2">{{ st.info.dataset }} · {{ st.info.runs }} tekrar · bootstrap {{ st.info.bootstrap }} · {{ st.info.created }}
+    {% if key.endswith('_rastgele') %}<span class="badge text-bg-info">rastgele bölme</span>{% endif %}</span></div>
+  <div class="card-body">
+    <div class="fw-semibold small mb-1">A) Tekrarlı deney — ortalama ± standart sapma [%95 güven aralığı]</div>
+    <div class="table-responsive mb-3"><table class="table table-sm mb-0">
+      <thead><tr><th>Model</th><th class="num">Doğruluk</th><th class="num">%95 GA</th><th class="num">F1</th><th class="num">ROC-AUC</th><th class="num">FPR</th></tr></thead>
+      <tbody>{% for r in st.summary %}<tr><td>{{ r.model }}</td>
+        <td class="num">{{ '%.4f'|format(r.accuracy_mean) }} ± {{ '%.4f'|format(r.accuracy_std) }}</td>
+        <td class="num">[{{ '%.4f'|format(r.accuracy_ci_low) }}, {{ '%.4f'|format(r.accuracy_ci_high) }}]</td>
+        <td class="num">{{ '%.4f'|format(r.f1_mean) }} ± {{ '%.4f'|format(r.f1_std) }}</td>
+        <td class="num">{{ '%.4f'|format(r.roc_auc_mean) }}</td><td class="num">{{ '%.4f'|format(r.fpr_mean) }}</td></tr>{% endfor %}</tbody>
+    </table></div>
+    <div class="row g-3">
+      <div class="col-lg-6">
+        <div class="fw-semibold small mb-1">B) McNemar testi (p &lt; 0,05 → anlamlı fark)</div>
+        <div class="table-responsive"><table class="table table-sm mb-0">
+          <thead><tr><th>Model A</th><th>Model B</th><th class="num">χ²</th><th class="num">p</th><th>Sonuç</th></tr></thead>
+          <tbody>{% for r in st.mcnemar %}<tr><td class="small">{{ r.model_a }}</td><td class="small">{{ r.model_b }}</td>
+            <td class="num">{{ r.chi2 }}</td><td class="num">{{ '%.2e'|format(r.p_value) }}</td>
+            <td>{% if r.anlamli_fark %}<span class="target-ok">anlamlı</span>{% else %}<span class="text-secondary">anlamlı değil</span>{% endif %}</td></tr>{% endfor %}</tbody>
+        </table></div>
+        <div class="small text-secondary mt-1">* işaretli satırlar eğitilmiş (artifacts) modellerin karşılaştırmasıdır.</div>
+        {% if st.bootstrap %}
+        <div class="fw-semibold small mb-1 mt-3">C) Bootstrap %95 güven aralıkları</div>
+        <table class="table table-sm mb-0"><thead><tr><th>Model</th><th class="num">Doğruluk</th><th class="num">%95 GA</th><th class="num">F1 %95 GA</th></tr></thead>
+          <tbody>{% for r in st.bootstrap %}<tr><td>{{ r.model }}</td><td class="num">{{ '%.4f'|format(r.accuracy) }}</td>
+            <td class="num">[{{ '%.4f'|format(r.acc_ci_low) }}, {{ '%.4f'|format(r.acc_ci_high) }}]</td>
+            <td class="num">[{{ '%.4f'|format(r.f1_ci_low) }}, {{ '%.4f'|format(r.f1_ci_high) }}]</td></tr>{% endfor %}</tbody></table>
+        {% endif %}
+      </div>
+      {% if st.img %}<div class="col-lg-6"><img class="report-img" src="{{ url_for('views.report_image', task='statistics', name=st.img) }}" alt="kutu grafiği"></div>{% endif %}
+    </div>
+  </div>
+</div>
+{% endfor %}
+{% if admin and exp_imgs %}
+<div class="card mb-4"><div class="card-header">Deneyler — veri zehirlenmesine dayanıklılık</div>
+  <div class="card-body row">{% for img in exp_imgs %}
+    <div class="col-md-6"><img class="report-img" src="{{ url_for('views.report_image', task='experiments', name=img) }}"></div>
+  {% endfor %}</div></div>
+{% endif %}
+
+{% if admin and runs %}
+<div class="card"><div class="card-header">Eğitim geçmişi (model performansının izlenmesi)</div>
+  <div class="table-responsive"><table class="table table-sm mb-0">
+    <thead><tr><th>Tarih</th><th>Görev</th><th>Veri seti</th><th>Model</th><th class="num">Doğruluk</th><th class="num">F1</th><th class="num">ROC-AUC</th></tr></thead>
+    <tbody>{% for r in runs %}
+      <tr><td class="mono">{{ r.ts.replace('T',' ') }}</td><td>{{ r.task }}</td><td>{{ r.dataset }}</td><td>{{ r.model }}</td>
+        <td class="num">{{ '%.4f'|format(r.metrics.accuracy) }}</td><td class="num">{{ '%.4f'|format(r.metrics.f1) }}</td>
+        <td class="num">{{ '%.4f'|format(r.metrics.roc_auc) }}</td></tr>
+    {% endfor %}</tbody></table></div></div>
+{% endif %}
+{% endblock %}

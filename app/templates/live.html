@@ -1,0 +1,145 @@
+{% extends "base.html" %}
+{% from "_macros.html" import sev %}
+{% block title %}Canlı Ağ{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+  <div>
+    <h1 class="h4 mb-0">Gerçek Ağ Modu</h1>
+    <div class="text-secondary small"><span class="status-dot {{ 'on' if st.running }}" id="dot"></span>
+      <span id="state">{{ 'İzleniyor: ' ~ st.iface if st.running else 'Kapalı' }}</span>
+      · Hibrit tespit: kural (imza) + YZ (anomali + ensemble) → Nihai Karar Motoru</div>
+  </div>
+</div>
+
+{% if not ok %}
+<div class="alert alert-warning">
+  <strong>Paket yakalama hazır değil:</strong> {{ msg }}<br>
+  Kurulum: 1) <code>https://npcap.com</code> adresinden Npcap'i indirip kurun (kurulumda
+  <em>"Install Npcap in WinPcap API-compatible Mode"</em> işaretli kalsın).
+  2) Terminalde <code>pip install scapy</code>. 3) Arayüzü kapatıp yeniden açın (<code>python run.py</code>).
+</div>
+{% endif %}
+<div class="alert alert-danger" id="errBox" style="{{ '' if st.error else 'display:none' }}">{{ st.error or '' }}</div>
+
+<div class="row g-3 mb-3">
+  <div class="col-lg-5">
+    <div class="card h-100"><div class="card-header">Kontrol</div><div class="card-body">
+      <form method="post" action="{{ url_for('views.live_control', action='baslat') }}">
+        <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+        <label class="form-label">Ağ arayüzü</label>
+        <select name="iface" class="form-select mb-2" {{ 'disabled' if not ok }}>
+          {% for i in ifaces %}
+            <option value="{{ i.name }}" {{ 'selected' if i.default }}>{{ i.description }}{% if i.ip %} — {{ i.ip }}{% endif %}{% if i.default %} (varsayılan){% endif %}</option>
+          {% else %}<option value="">(arayüz bulunamadı)</option>{% endfor %}
+        </select>
+        <div class="form-text mb-3">Wi-Fi ile bağlıysanız "Wi-Fi / Wireless", kabloluysa "Ethernet" arayüzünü seçin.</div>
+        <button class="btn btn-success w-100" {{ 'disabled' if not ok }}>İzlemeyi başlat</button>
+      </form>
+      <div class="d-flex gap-2 mt-2">
+        <form method="post" action="{{ url_for('views.live_control', action='durdur') }}" class="w-100">
+          <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+          <button class="btn btn-outline-secondary w-100">Durdur</button>
+        </form>
+        <form method="post" action="{{ url_for('views.live_control', action='temel-sifirla') }}" class="w-100"
+              onsubmit="return confirm('Öğrenilen normal trafik profili silinsin mi?')">
+          <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+          <button class="btn btn-outline-danger w-100">Temel çizgiyi sıfırla</button>
+        </form>
+      </div>
+      <form method="post" action="{{ url_for('views.live_control', action='otomatik') }}" class="mt-3">
+        <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+        <div class="form-check">
+          <input class="form-check-input" type="checkbox" name="autostart" value="1" id="auto"
+                 {{ 'checked' if autostart }} onchange="this.form.submit()">
+          <label class="form-check-label small" for="auto">Uygulama açılınca (bilgisayar açılışında) izlemeyi otomatik başlat</label>
+        </div>
+      </form>
+      <hr>
+      <div class="small">
+        <div class="fw-semibold mb-1">YZ temel çizgisi (ağınızın normal trafiği)</div>
+        <div class="progress-track" style="border-radius:6px;height:10px;overflow:hidden">
+          <div id="blBar" style="height:100%;background:#38bdf8;width:{{ (st.baseline_progress*100)|round }}%"></div></div>
+        <div class="text-secondary mt-1" id="blText">
+          {% if st.baseline_ready %}Öğrenildi ({{ st.baseline_flows }} akış). Anomali tespiti aktif.
+          {% else %}Öğreniliyor: {{ st.baseline_flows }}/{{ st.baseline_target }} akış. Bu sürede yalnızca kurallar uyarı üretir.{% endif %}</div>
+      </div>
+    </div></div>
+  </div>
+  <div class="col-lg-7">
+    <div class="row g-3">
+      {% for id, label in [('pps','Paket / sn'),('ms','ms / akış'),('active','Açık akış'),
+                           ('done','İncelenen akış'),('rules','Kural tetiklenmesi'),('ai','YZ uyarısı')] %}
+      <div class="col-6 col-md-4"><div class="card kpi h-100"><div class="card-body">
+        <div class="label">{{ label }}</div><div class="value {{ 'attack' if id in ('rules','ai') }}" id="k_{{ id }}">–</div>
+      </div></div></div>
+      {% endfor %}
+    </div>
+  </div>
+</div>
+
+<div class="row g-3 mb-3">
+  <div class="col-lg-6">
+    <div class="card h-100"><div class="card-header">Kural (imza) tetiklenmeleri</div>
+      <div class="table-responsive"><table class="table table-sm mb-0">
+        <thead><tr><th>Zaman</th><th>Kural</th><th>Önem</th><th>Kaynak</th><th>Ayrıntı</th></tr></thead>
+        <tbody id="hitRows"><tr><td colspan="5" class="text-secondary">Henüz yok.</td></tr></tbody>
+      </table></div></div>
+  </div>
+  <div class="col-lg-6">
+    <div class="card h-100"><div class="card-header">Nasıl test edilir?</div><div class="card-body small">
+      <p class="mb-2">İzleme açıkken ağınızda kontrollü bir test yapın (yalnızca <strong>kendi</strong> cihazlarınıza):</p>
+      <ol class="mb-2">
+        <li><strong>Port tarama:</strong> <a href="https://nmap.org/download.html" target="_blank">Nmap</a>'i kurun, komut satırında
+          <code>nmap -p 1-200 192.168.1.1</code> (modem adresiniz) çalıştırın → <em>PortScan</em></li>
+        <li><strong>Ağ keşfi:</strong> <code>nmap -sn 192.168.1.0/24</code> → <em>HostSweep</em></li>
+        <li><strong>Şüpheli port:</strong> PowerShell'de <code>Test-NetConnection 192.168.1.1 -Port 4444</code> → <em>SuspiciousPort</em></li>
+      </ol>
+      <div class="text-secondary">Kendi bilgisayarınızın IP'leri asla engellenmez. Güvenlik duvarı varsayılan olarak
+        simülasyon (dry-run) modundadır.</div>
+    </div></div>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-header">Son canlı akışlar ve kararlar</div>
+  <div class="table-responsive" style="max-height:460px">
+    <table class="table table-sm mb-0">
+      <thead class="sticky-top bg-white"><tr><th>Zaman</th><th>Kaynak</th><th>Hedef</th><th>Protokol</th><th>Servis</th>
+        <th>Karar</th><th>Tür</th><th>Önem</th><th>Yöntem</th></tr></thead>
+      <tbody id="flowRows"><tr><td colspan="9" class="text-secondary">İzleme başlatıldığında akışlar burada görünür.</td></tr></tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const SEV = {kritik:'danger', 'yüksek':'warning', orta:'info', 'düşük':'secondary'};
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt = n => (n ?? 0).toLocaleString('tr-TR');
+const badge = s => s ? `<span class="badge text-bg-${SEV[s]||'secondary'} sev">${esc(s)}</span>` : '';
+const $ = id => document.getElementById(id);
+async function refresh() {
+  try {
+    const s = await (await fetch('{{ url_for("views.api_live") }}')).json();
+    $('dot').classList.toggle('on', s.running);
+    $('state').textContent = s.running ? `İzleniyor: ${s.iface} (${Math.floor(s.uptime/60)} dk ${s.uptime%60} sn)` : 'Kapalı';
+    $('errBox').style.display = s.error ? '' : 'none'; $('errBox').textContent = s.error || '';
+    $('k_pps').textContent = fmt(s.pps); $('k_ms').textContent = s.avg_proc_ms ?? '–';
+    $('k_active').textContent = fmt(s.active_flows); $('k_done').textContent = fmt(s.flows_done);
+    $('k_rules').textContent = fmt(Object.values(s.rule_hits).reduce((a,b)=>a+b,0)); $('k_ai').textContent = fmt(s.ai_alerts);
+    $('blBar').style.width = (s.baseline_progress*100) + '%';
+    $('blText').textContent = s.baseline_ready ? `Öğrenildi (${fmt(s.baseline_flows)} akış). Anomali tespiti aktif.`
+      : `Öğreniliyor: ${fmt(s.baseline_flows)}/${fmt(s.baseline_target)} akış. Bu sürede yalnızca kurallar uyarı üretir.`;
+    if (s.recent_hits.length) $('hitRows').innerHTML = s.recent_hits.map(h =>
+      `<tr><td class="mono">${esc(h.ts)}</td><td>${esc(h.rule)}</td><td>${badge(h.severity)}</td><td class="mono">${esc(h.src)}</td><td>${esc(h.detail)}</td></tr>`).join('');
+    if (s.flows.length) $('flowRows').innerHTML = s.flows.map(f =>
+      `<tr class="${f.is_attack ? 'table-danger' : ''}"><td class="mono">${esc(f.ts.slice(11))}</td><td class="mono">${esc(f.src_ip)}</td>
+       <td class="mono">${esc(f.dst_ip||'')}</td><td>${esc(f.proto||'')}</td><td>${esc(f.service||'')}</td>
+       <td>${f.is_attack ? '<span class="text-danger fw-semibold">Saldırı</span>' : 'Normal'}</td>
+       <td>${f.is_attack ? esc(f.attack_cat) : ''}</td><td>${badge(f.severity)}</td><td class="small">${esc(f.model)}</td></tr>`).join('');
+  } catch (e) { console.error(e); }
+}
+refresh(); setInterval(refresh, 2000);
+</script>
+{% endblock %}

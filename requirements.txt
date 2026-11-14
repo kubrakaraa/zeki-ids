@@ -1,0 +1,16 @@
+# Python 3.11 veya 3.12 önerilir (TensorFlow için)
+numpy>=1.24
+pandas>=2.0
+scikit-learn>=1.3
+imbalanced-learn>=0.12      # SMOTE
+xgboost>=2.0
+lightgbm>=4.0
+tensorflow>=2.15            # CNN-LSTM (Windows'ta CPU ile çalışır)
+matplotlib>=3.7
+joblib>=1.3
+pyyaml>=6.0
+flask>=3.0
+openpyxl>=3.1             # Excel dışa aktarma
+scapy>=2.5              # Gerçek Ağ Modu (Windows'ta ayrıca Npcap gerekir)
+pytest>=8.0
+jupyter                     # notebooks/ klasörü için (isteğe bağlı)

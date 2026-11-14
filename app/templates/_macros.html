@@ -1,0 +1,4 @@
+{% macro sev(s) -%}
+  {%- set cls = {'kritik':'danger','yüksek':'warning','orta':'info','düşük':'secondary'} -%}
+  {% if s %}<span class="badge text-bg-{{ cls.get(s, 'secondary') }} sev">{{ s }}</span>{% endif %}
+{%- endmacro %}

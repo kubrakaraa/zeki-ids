@@ -1,0 +1,164 @@
+{% extends "base.html" %}
+{% from "_macros.html" import sev %}
+{% block title %}Pano{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+  <div>
+    <h1 class="h4 mb-0">Gerçek Zamanlı İzleme</h1>
+    <div class="text-secondary small">
+      <span class="status-dot" id="dot"></span><span id="streamState">—</span>
+      · Aktif model: <strong>{{ detector.display_name if detector else 'yüklenmedi' }}</strong>
+      {% if detector %}· Eşik: {{ detector.threshold }}{% endif %}
+      · Son 60 dakika
+    </div>
+  </div>
+  {% if g.user.role == 'admin' %}
+  <div class="d-flex gap-2">
+    <form method="post" action="{{ url_for('views.stream_control', action='baslat') }}">
+      <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+      <button class="btn btn-success btn-sm" {{ 'disabled' if not detector }}>Simülasyonu başlat</button>
+    </form>
+    <form method="post" action="{{ url_for('views.stream_control', action='durdur') }}">
+      <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+      <button class="btn btn-outline-secondary btn-sm">Durdur</button>
+    </form>
+    <form method="post" action="{{ url_for('views.stream_control', action='temizle') }}"
+          onsubmit="return confirm('Tüm tespit ve uyarı kayıtları silinsin mi?')">
+      <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+      <button class="btn btn-outline-danger btn-sm">Kayıtları temizle</button>
+    </form>
+  </div>
+  {% endif %}
+</div>
+
+<div class="row g-3 mb-3">
+  <div class="col-md-4">
+    <div class="card h-100"><div class="card-body">
+      <div class="kpi"><div class="label" lang="en">Mod 1 · Dataset Intelligence</div></div>
+      <div class="fw-semibold mt-1">Veri seti analizi</div>
+      <div class="small text-secondary">UNSW-NB15 üzerinde eğitilen modellerin çevrimdışı performans değerlendirmesi.</div>
+      <div class="mt-2 d-flex gap-2"><a class="btn btn-sm btn-outline-dark" href="{{ url_for('views.reports') }}">Raporlar</a>
+        {% if g.user.role == 'admin' %}<a class="btn btn-sm btn-outline-dark" href="{{ url_for('views.analyze') }}">Dosya analizi</a>{% endif %}</div>
+    </div></div>
+  </div>
+  <div class="col-md-4">
+    <div class="card h-100"><div class="card-body">
+      <div class="kpi"><div class="label" lang="en">Mod 2 · Simulated Live</div></div>
+      <div class="fw-semibold mt-1"><span class="status-dot {{ 'on' if stream_running }}" id="dotSim"></span>Simüle canlı akış</div>
+      <div class="small text-secondary">Veri setindeki gerçek ağ kayıtları gerçek zamanlıymış gibi oynatılır (sunum ve test).</div>
+      <div class="small mt-2">İşleme süresi: <strong id="procSim">–</strong> ms/akış</div>
+    </div></div>
+  </div>
+  <div class="col-md-4">
+    <div class="card h-100"><div class="card-body">
+      <div class="kpi"><div class="label" lang="en">Mod 3 · Real Network</div></div>
+      <div class="fw-semibold mt-1"><span class="status-dot {{ 'on' if live_running }}" id="dotLive"></span>Gerçek ağ trafiği</div>
+      <div class="small text-secondary">Bilgisayarın ağ kartından canlı yakalama; kural + YZ hibrit tespit.</div>
+      <div class="small mt-2">İşleme süresi: <strong id="procLive">–</strong> ms/akış</div>
+      {% if g.user.role == 'admin' %}<div class="mt-2"><a class="btn btn-sm btn-dark" href="{{ url_for('views.live') }}">Canlı Ağ sayfası</a></div>{% endif %}
+    </div></div>
+  </div>
+</div>
+
+{% if not detector %}
+<div class="alert alert-warning">
+  <strong>Model yüklenemedi.</strong> {{ load_error }}<br>
+  Terminalde <code>python -m scripts.train</code> çalıştırıp modelleri eğitin (gerçek veri yoksa
+  <code>python -m scripts.train --dataset synthetic</code>), ardından sayfayı yenileyin.
+</div>
+{% endif %}
+
+<div class="row g-3 mb-3">
+  {% for id, label, extra in [('total','İncelenen akış',''), ('attacks','Saldırı','attack'),
+                               ('rate','Saldırı oranı',''), ('unack','Açık uyarı',''),
+                               ('blocked','Engelli IP',''), ('acc','Canlı doğruluk','')] %}
+  <div class="col-6 col-md-4 col-xl-2">
+    <div class="card kpi h-100"><div class="card-body">
+      <div class="label">{{ label }}</div>
+      <div class="value {{ extra }}" id="k_{{ id }}">–</div>
+    </div></div>
+  </div>
+  {% endfor %}
+</div>
+
+<div class="row g-3 mb-3">
+  <div class="col-lg-8">
+    <div class="card h-100"><div class="card-header">Dakikalık trafik</div>
+      <div class="card-body"><div class="chart-box"><canvas id="timeline"></canvas></div>
+        <div class="legend"><span><i style="background:#38bdf8"></i>Normal</span><span><i style="background:#f87171"></i>Saldırı</span></div></div></div>
+  </div>
+  <div class="col-lg-4">
+    <div class="card h-100"><div class="card-header">Saldırı türleri</div>
+      <div class="card-body"><div class="chart-box"><canvas id="cats"></canvas></div></div></div>
+  </div>
+</div>
+
+<div class="row g-3">
+  <div class="col-lg-8">
+    <div class="card"><div class="card-header d-flex justify-content-between">
+      <span>Son uyarılar</span><a href="{{ url_for('views.alerts') }}" class="small">Tümü →</a></div>
+      <div class="table-responsive">
+        <table class="table table-sm mb-0">
+          <thead><tr><th>Zaman</th><th>Önem</th><th>Tür</th><th>Kaynak IP</th><th>Mesaj</th></tr></thead>
+          <tbody id="alertRows">
+          {% for a in alerts %}
+            <tr><td class="mono">{{ a.ts[11:] }}</td><td>{{ sev(a.severity) }}</td><td>{{ a.attack_cat }}</td>
+                <td class="mono">{{ a.src_ip or '-' }}</td><td><a href="{{ url_for('views.alert_detail', alert_id=a.id) }}" class="text-reset">{{ a.message }}</a></td></tr>
+          {% else %}
+            <tr><td colspan="5" class="text-secondary">Henüz uyarı yok.</td></tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-4">
+    <div class="card"><div class="card-header">En çok saldırı yapan kaynaklar</div>
+      <ul class="list-group list-group-flush" id="topSrc"><li class="list-group-item text-secondary">—</li></ul>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='charts.js') }}"></script>
+<script>
+const SEV = {kritik:'danger', 'yüksek':'warning', orta:'info', 'düşük':'secondary'};
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt = n => (n ?? 0).toLocaleString('tr-TR');
+const $ = id => document.getElementById(id);
+
+async function refresh() {
+  try {
+    const s = await (await fetch('{{ url_for("views.api_stats") }}')).json();
+    $('k_total').textContent = fmt(s.total);
+    $('k_attacks').textContent = fmt(s.attacks);
+    $('k_rate').textContent = s.total ? (100 * s.attacks / s.total).toFixed(1) + '%' : '–';
+    $('k_unack').textContent = fmt(s.unacknowledged_alerts);
+    $('k_blocked').textContent = fmt(s.blocked_ips);
+    $('k_acc').textContent = s.live_accuracy == null ? '–' : (100 * s.live_accuracy).toFixed(2) + '%';
+    $('dot').classList.toggle('on', s.stream_running || s.live_running);
+    $('dotSim').classList.toggle('on', s.stream_running);
+    $('dotLive').classList.toggle('on', s.live_running);
+    $('procSim').textContent = s.proc_ms_sim ?? '–';
+    $('procLive').textContent = s.proc_ms_live ?? '–';
+    $('streamState').textContent = [s.stream_running ? `Simülasyon çalışıyor (${fmt(s.processed)} akış)` : 'Simülasyon kapalı',
+                                     s.live_running ? 'Gerçek ağ izleniyor' : 'Gerçek ağ kapalı'].join(' · ');
+    lineChart($('timeline'), s.timeline.map(r => r.t), [
+      {label: 'Normal', color: '#38bdf8', data: s.timeline.map(r => r.n - r.a)},
+      {label: 'Saldırı', color: '#f87171', data: s.timeline.map(r => r.a)}]);
+    barChart($('cats'), Object.entries(s.by_category));
+    $('topSrc').innerHTML = s.top_sources.length
+      ? s.top_sources.map(r => `<li class="list-group-item"><span class="mono">${esc(r.ip)}</span><span class="badge text-bg-light">${fmt(r.n)}</span></li>`).join('')
+      : '<li class="list-group-item text-secondary">—</li>';
+    const al = await (await fetch('{{ url_for("views.api_alerts") }}?limit=10')).json();
+    if (al.length) $('alertRows').innerHTML = al.map(a =>
+      `<tr><td class="mono">${esc(a.ts.slice(11))}</td><td><span class="badge text-bg-${SEV[a.severity]||'secondary'} sev">${esc(a.severity)}</span></td>
+       <td>${esc(a.attack_cat)}</td><td class="mono">${esc(a.src_ip || '-')}</td><td>${esc(a.message)}</td></tr>`).join('');
+  } catch (e) { console.error(e); }
+}
+refresh();
+setInterval(refresh, 3000);
+window.addEventListener('resize', refresh);
+</script>
+{% endblock %}

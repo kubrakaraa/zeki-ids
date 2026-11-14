@@ -1,0 +1,51 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "1) Örnek veri üret (sentetik)",
+      "type": "debugpy", "request": "launch",
+      "module": "scripts.make_sample_data",
+      "cwd": "${workspaceFolder}", "console": "integratedTerminal"
+    },
+    {
+      "name": "2a) Eğit — sentetik veriyle hızlı deneme",
+      "type": "debugpy", "request": "launch",
+      "module": "scripts.train",
+      "args": ["--dataset", "synthetic", "--task", "both", "--epochs", "5"],
+      "cwd": "${workspaceFolder}", "console": "integratedTerminal"
+    },
+    {
+      "name": "2b) Eğit — UNSW-NB15 (ikili + çok sınıflı)",
+      "type": "debugpy", "request": "launch",
+      "module": "scripts.train",
+      "args": ["--task", "both"],
+      "cwd": "${workspaceFolder}", "console": "integratedTerminal"
+    },
+    {
+      "name": "2c) Eğit — sadece ağaç modelleri (hızlı)",
+      "type": "debugpy", "request": "launch",
+      "module": "scripts.train",
+      "args": ["--models", "decision_tree", "random_forest", "xgboost", "lightgbm", "ensemble"],
+      "cwd": "${workspaceFolder}", "console": "integratedTerminal"
+    },
+    {
+      "name": "3) Web arayüzü (http://127.0.0.1:5000)",
+      "type": "debugpy", "request": "launch",
+      "program": "${workspaceFolder}/run.py",
+      "cwd": "${workspaceFolder}", "console": "integratedTerminal"
+    },
+    {
+      "name": "4) Canlı akış simülasyonu (arayüzsüz)",
+      "type": "debugpy", "request": "launch",
+      "module": "scripts.simulate_stream",
+      "args": ["--rows", "2000"],
+      "cwd": "${workspaceFolder}", "console": "integratedTerminal"
+    },
+    {
+      "name": "5) Zehirlenme deneyi",
+      "type": "debugpy", "request": "launch",
+      "module": "scripts.poisoning_experiment",
+      "cwd": "${workspaceFolder}", "console": "integratedTerminal"
+    }
+  ]
+}
