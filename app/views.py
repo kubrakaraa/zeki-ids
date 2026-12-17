@@ -418,6 +418,8 @@ def blocked():
         flash(f"{ip} engellendi", "success")
         nxt = request.form.get("next", "")
         return redirect(nxt if nxt.startswith("/uyarilar/") else url_for("views.blocked"))
+    # Süresi dolan engelleri kapat (canlı izleme veya simülasyon çalışmıyorken de liste güncel kalsın)
+    s.engine.expire()
     return render_template("blocked.html", rows=s.db.list_blocked(include_inactive=True))
 
 

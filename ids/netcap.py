@@ -259,6 +259,7 @@ class LiveMonitor:
 
     def _loop(self):
         last_packets = 0
+        last_expire = time.time()
         while not self._stop.wait(1.0):
             sn = self._sniffer
             if sn is not None and not getattr(sn, "running", True):
@@ -271,6 +272,9 @@ class LiveMonitor:
             last_packets = self.packets
             try:
                 self.tick(time.time())
+                if time.time() - last_expire >= 30:   # 30 sn'de bir süresi dolan engelleri kaldır
+                    self.engine.expire()
+                    last_expire = time.time()
             except Exception as e:  # izleme döngüsü hata yüzünden durmasın
                 log.exception("Canlı izleme hatası: %s", e)
         self.tick(time.time(), force=True)

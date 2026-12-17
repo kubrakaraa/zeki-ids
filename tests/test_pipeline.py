@@ -81,6 +81,21 @@ def test_prevention_blocks_after_hits(tmp_path):
     assert db.is_blocked("203.0.113.5")
 
 
+def test_prevention_expires_old_blocks(tmp_path):
+    """Süresi dolan engel 'pasif' olmalı; süresi dolmayan engel aktif kalmalı."""
+    db = Database(tmp_path / "t.db")
+    eng = PreventionEngine(db, {"execute_firewall": False})
+    eng.block("175.45.176.1", "eski engel", minutes=60)
+    eng.block("203.0.113.7", "yeni engel", minutes=60)
+    with db.conn() as c:   # ilk engelin süresini geçmişe çek
+        c.execute("UPDATE blocked_ips SET expires_at='2000-01-01T00:00:00' WHERE ip='175.45.176.1'")
+    eng.expire()
+    assert not db.is_blocked("175.45.176.1")
+    assert db.is_blocked("203.0.113.7")
+    active = {r["ip"] for r in db.list_blocked()}
+    assert active == {"203.0.113.7"}
+
+
 def test_firewall_command_rejects_injection():
     with pytest.raises(ValueError):
         firewall_commands("1.2.3.4; rm -rf /")
