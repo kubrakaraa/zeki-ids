@@ -27,17 +27,22 @@
     const { ctx, w, h } = setup(canvas);
     if (!labels.length) return empty(ctx, w, h);
     const L = 40, R = 10, T = 10, B = 24, pw = w - L - R, ph = h - T - B;
-    const max = niceMax(Math.max(1, ...series.flatMap(s => s.data)));
+    const max = niceMax(Math.max(2, ...series.flatMap(s => s.data)));
     ctx.strokeStyle = 'rgba(148,163,184,.15)'; ctx.fillStyle = '#94a3b8'; ctx.textAlign = 'right'; ctx.lineWidth = 1;
-    for (let i = 0; i <= 4; i++) {
-      const y = T + ph - (ph * i) / 4;
+    const ticks = (max % 4 === 0) ? 4 : 5;   // ekseni yuvarlak sayılara böl (50 → 0,10,20…)
+    for (let i = 0; i <= ticks; i++) {
+      const y = T + ph - (ph * i) / ticks;
       ctx.beginPath(); ctx.moveTo(L, y); ctx.lineTo(w - R, y); ctx.stroke();
-      ctx.fillText(Math.round((max * i) / 4).toLocaleString('tr-TR'), L - 6, y + 4);
+      ctx.fillText(((max * i) / ticks).toLocaleString('tr-TR', {maximumFractionDigits: max < 10 ? 1 : 0}), L - 6, y + 4);
     }
     const n = labels.length, x = i => L + (n === 1 ? pw / 2 : (pw * i) / (n - 1));
     ctx.textAlign = 'center';
     const step = Math.max(1, Math.ceil(n / 8));
-    labels.forEach((t, i) => { if (i % step === 0 || i === n - 1) ctx.fillText(t, x(i), h - 6); });
+    labels.forEach((t, i) => {
+      if (!(i % step === 0 || i === n - 1)) return;
+      ctx.textAlign = (n > 1 && i === n - 1) ? 'right' : (n > 1 && i === 0) ? 'left' : 'center';   // uçtaki etiketler kesilmesin
+      ctx.fillText(t, x(i), h - 6);
+    });
     for (const s of series) {
       const y = v => T + ph - (ph * v) / max;
       ctx.beginPath();

@@ -9,8 +9,13 @@
       <span class="status-dot" id="dot"></span><span id="streamState">—</span>
       · Aktif model: <strong>{{ detector.display_name if detector else 'yüklenmedi' }}</strong>
       {% if detector %}· Eşik: {{ detector.threshold }}{% endif %}
-      · Son 60 dakika
+      · <span id="rangeLbl">Son 1 saat</span>
     </div>
+  </div>
+  <div class="head-actions">
+  <div class="range" id="range" role="group" aria-label="Zaman aralığı">
+    <button type="button" data-m="15">15 dk</button><button type="button" data-m="60">1 saat</button>
+    <button type="button" data-m="1440">24 saat</button><button type="button" data-m="10080">7 gün</button>
   </div>
   {% if g.user.role == 'admin' %}
   <div class="d-flex gap-2">
@@ -29,12 +34,39 @@
     </form>
   </div>
   {% endif %}
+  </div>
+</div>
+
+<div class="row g-3 mb-3">
+  <div class="col-lg-5">
+    <div class="card h-100"><div class="card-body">
+      <div class="kpi"><div class="label">Tehdit seviyesi</div></div>
+      <div class="threat mt-2" id="threat">
+        <div class="threat-ring" id="thRing" style="--p:25"><span id="thShort">—</span></div>
+        <div style="flex:1;min-width:0">
+          <div class="threat-title" id="thTitle">Hesaplanıyor…</div>
+          <div class="small text-secondary" id="thText">Onaylanmamış uyarılara göre belirlenir.</div>
+          <div class="threat-steps"><i></i><i></i><i></i><i></i></div>
+        </div>
+      </div>
+    </div></div>
+  </div>
+  <div class="col-lg-7">
+    <div class="card h-100"><div class="card-header d-flex justify-content-between">
+      <span>Gözlenen saldırı teknikleri <span class="small text-secondary">(MITRE ATT&amp;CK)</span></span>
+      <a class="small" href="https://attack.mitre.org/" target="_blank" rel="noopener">attack.mitre.org →</a></div>
+      <div class="table-responsive"><table class="table table-sm mb-0">
+        <thead><tr><th>Teknik</th><th>Ad</th><th>Taktik</th><th class="num">Akış</th></tr></thead>
+        <tbody id="mitreRows"><tr><td colspan="4" class="text-secondary">Seçili aralıkta saldırı yok.</td></tr></tbody>
+      </table></div>
+    </div>
+  </div>
 </div>
 
 <div class="row g-3 mb-3">
   <div class="col-md-4">
     <div class="card h-100"><div class="card-body">
-      <div class="kpi"><div class="label" lang="en">Mod 1 · Dataset Intelligence</div></div>
+      <div class="kpi"><div class="label">Mod 1 · Çevrimdışı</div></div>
       <div class="fw-semibold mt-1">Veri seti analizi</div>
       <div class="small text-secondary">UNSW-NB15 üzerinde eğitilen modellerin çevrimdışı performans değerlendirmesi.</div>
       <div class="mt-2 d-flex gap-2"><a class="btn btn-sm btn-outline-dark" href="{{ url_for('views.reports') }}">Raporlar</a>
@@ -43,18 +75,18 @@
   </div>
   <div class="col-md-4">
     <div class="card h-100"><div class="card-body">
-      <div class="kpi"><div class="label" lang="en">Mod 2 · Simulated Live</div></div>
+      <div class="kpi"><div class="label">Mod 2 · Simülasyon</div></div>
       <div class="fw-semibold mt-1"><span class="status-dot {{ 'on' if stream_running }}" id="dotSim"></span>Simüle canlı akış</div>
       <div class="small text-secondary">Veri setindeki gerçek ağ kayıtları gerçek zamanlıymış gibi oynatılır (sunum ve test).</div>
-      <div class="small mt-2">İşleme süresi: <strong id="procSim">–</strong> ms/akış</div>
+      <div class="small mt-2">İşleme süresi: <strong id="procSim">–</strong> ms / akış</div>
     </div></div>
   </div>
   <div class="col-md-4">
     <div class="card h-100"><div class="card-body">
-      <div class="kpi"><div class="label" lang="en">Mod 3 · Real Network</div></div>
+      <div class="kpi"><div class="label">Mod 3 · Canlı Ağ</div></div>
       <div class="fw-semibold mt-1"><span class="status-dot {{ 'on' if live_running }}" id="dotLive"></span>Gerçek ağ trafiği</div>
       <div class="small text-secondary">Bilgisayarın ağ kartından canlı yakalama; kural + YZ hibrit tespit.</div>
-      <div class="small mt-2">İşleme süresi: <strong id="procLive">–</strong> ms/akış</div>
+      <div class="small mt-2">İşleme süresi: <strong id="procLive">–</strong> ms / akış</div>
       {% if g.user.role == 'admin' %}<div class="mt-2"><a class="btn btn-sm btn-dark" href="{{ url_for('views.live') }}">Canlı Ağ sayfası</a></div>{% endif %}
     </div></div>
   </div>
@@ -83,7 +115,7 @@
 
 <div class="row g-3 mb-3">
   <div class="col-lg-8">
-    <div class="card h-100"><div class="card-header">Dakikalık trafik</div>
+    <div class="card h-100"><div class="card-header" id="tlTitle">Dakikalık trafik</div>
       <div class="card-body"><div class="chart-box"><canvas id="timeline"></canvas></div>
         <div class="legend"><span><i style="background:#38bdf8"></i>Normal</span><span><i style="background:#f87171"></i>Saldırı</span></div></div></div>
   </div>
@@ -99,13 +131,15 @@
       <span>Son uyarılar</span><a href="{{ url_for('views.alerts') }}" class="small">Tümü →</a></div>
       <div class="table-responsive">
         <table class="table table-sm mb-0">
-          <thead><tr><th>Zaman</th><th>Önem</th><th>Tür</th><th>Kaynak IP</th><th>Mesaj</th></tr></thead>
+          <thead><tr><th>Zaman</th><th>Önem</th><th>Tür</th><th>ATT&amp;CK</th><th>Kaynak IP</th><th>Mesaj</th></tr></thead>
           <tbody id="alertRows">
           {% for a in alerts %}
+            {% set m = mitre(a.attack_cat, a.message) %}
             <tr><td class="mono">{{ a.ts[11:] }}</td><td>{{ sev(a.severity) }}</td><td>{{ a.attack_cat }}</td>
+                <td>{% if m %}<a class="mitre" href="{{ m.url }}" target="_blank" rel="noopener" title="{{ m.name }} · {{ m.tactic }}">{{ m.id }}</a>{% endif %}</td>
                 <td class="mono">{{ a.src_ip or '-' }}</td><td><a href="{{ url_for('views.alert_detail', alert_id=a.id) }}" class="text-reset">{{ a.message }}</a></td></tr>
           {% else %}
-            <tr><td colspan="5" class="text-secondary">Henüz uyarı yok.</td></tr>
+            <tr><td colspan="6" class="text-secondary">Henüz uyarı yok.</td></tr>
           {% endfor %}
           </tbody>
         </table>
@@ -123,27 +157,69 @@
 {% block scripts %}
 <script src="{{ url_for('static', filename='charts.js') }}"></script>
 <script>
-const SEV = {kritik:'danger', 'yüksek':'warning', orta:'info', 'düşük':'secondary'};
+const SEV = {kritik:'danger', 'yüksek':'orange', orta:'warning', 'düşük':'secondary'};
+const fmt1 = n => n == null ? '–' : Number(n).toLocaleString('tr-TR', {maximumFractionDigits: 1});
+const pct = (v, d) => '%' + Number(v).toLocaleString('tr-TR', {minimumFractionDigits: d, maximumFractionDigits: d});
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt = n => (n ?? 0).toLocaleString('tr-TR');
 const $ = id => document.getElementById(id);
 
+const RANGES = {15: 'Son 15 dakika', 60: 'Son 1 saat', 1440: 'Son 24 saat', 10080: 'Son 7 gün'};
+let minutes = 60;
+try { minutes = +localStorage.getItem('zekiids.range') || 60; } catch (e) {}
+if (!RANGES[minutes]) minutes = 60;
+function paintRange() {
+  document.querySelectorAll('#range button').forEach(b => b.classList.toggle('on', +b.dataset.m === minutes));
+  $('rangeLbl').textContent = RANGES[minutes];
+  $('tlTitle').textContent = minutes > 180 ? 'Saatlik trafik' : 'Dakikalık trafik';
+}
+document.querySelectorAll('#range button').forEach(b => b.addEventListener('click', () => {
+  minutes = +b.dataset.m; try { localStorage.setItem('zekiids.range', minutes); } catch (e) {}
+  paintRange(); refresh();
+}));
+paintRange();
 async function refresh() {
   try {
-    const s = await (await fetch('{{ url_for("views.api_stats") }}')).json();
+    const s = await (await fetch('{{ url_for("views.api_stats") }}?minutes=' + minutes)).json();
     $('k_total').textContent = fmt(s.total);
     $('k_attacks').textContent = fmt(s.attacks);
-    $('k_rate').textContent = s.total ? (100 * s.attacks / s.total).toFixed(1) + '%' : '–';
+    $('k_rate').textContent = s.total ? pct(100 * s.attacks / s.total, 1) : '–';
     $('k_unack').textContent = fmt(s.unacknowledged_alerts);
     $('k_blocked').textContent = fmt(s.blocked_ips);
-    $('k_acc').textContent = s.live_accuracy == null ? '–' : (100 * s.live_accuracy).toFixed(2) + '%';
+    if (s.live_accuracy == null) $('k_acc').innerHTML = '–<span class="kpi-note">Etiketli veri yok (gerçek ağda ölçülmez)</span>';
+    else $('k_acc').textContent = pct(100 * s.live_accuracy, 2);
     $('dot').classList.toggle('on', s.stream_running || s.live_running);
     $('dotSim').classList.toggle('on', s.stream_running);
     $('dotLive').classList.toggle('on', s.live_running);
-    $('procSim').textContent = s.proc_ms_sim ?? '–';
-    $('procLive').textContent = s.proc_ms_live ?? '–';
+    $('procSim').textContent = fmt1(s.proc_ms_sim);
+    $('procLive').textContent = fmt1(s.proc_ms_live);
     $('streamState').textContent = [s.stream_running ? `Simülasyon çalışıyor (${fmt(s.processed)} akış)` : 'Simülasyon kapalı',
                                      s.live_running ? 'Gerçek ağ izleniyor' : 'Gerçek ağ kapalı'].join(' · ');
+    // tehdit seviyesi: onaylanmamış en yüksek önem derecesi
+    const ob = s.open_by_severity || {};
+    const LV = [['düşük', 'DÜŞÜK', '#22c55e', 'Açık tehdit yok. Sistem normal çalışıyor.'],
+                ['orta', 'ORTA', '#facc15', 'Keşif/tarama türü olaylar var; izlemeye devam edin.'],
+                ['yüksek', 'YÜKSEK', '#f97316', 'Yüksek riskli saldırı girişimleri var; inceleyin.'],
+                ['kritik', 'KRİTİK', '#ef4444', 'Kritik olay! Engellemeleri ve uyarıları hemen inceleyin.']];
+    let lv = 0; if (ob['orta']) lv = 1; if (ob['yüksek']) lv = 2; if (ob['kritik']) lv = 3;
+    const [_, name, color, text] = LV[lv];
+    const th = $('threat'); th.className = 'threat mt-2 lv-' + (lv + 1);
+    $('thRing').style.setProperty('--c', color); $('thRing').style.setProperty('--p', (lv + 1) * 25);
+    $('thShort').textContent = name; $('thTitle').textContent = name + ' tehdit seviyesi';
+    const parts = ['kritik', 'yüksek', 'orta', 'düşük'].filter(k => ob[k]).map(k => `${fmt(ob[k])} ${k}`);
+    $('thText').textContent = text + (parts.length ? ` Açık uyarılar: ${parts.join(', ')}.` : '');
+    th.querySelectorAll('.threat-steps i').forEach((el, i) => el.classList.toggle('on', i <= lv));
+    // MITRE ATT&CK teknikleri (saldırı türlerinden)
+    const tech = {};
+    for (const [cat, n] of Object.entries(s.by_category)) {
+      const m = mitreFor(cat, ''); if (!m) continue;
+      (tech[m[0]] = tech[m[0]] || {m, n: 0}).n += n;
+    }
+    const tr = Object.values(tech).sort((a, b) => b.n - a.n);
+    $('mitreRows').innerHTML = tr.length ? tr.map(({m, n}) =>
+      `<tr><td><a class="mitre" href="${mitreUrl(m[0])}" target="_blank" rel="noopener">${m[0]}</a></td>
+       <td>${esc(m[1])}</td><td>${esc(m[2])}</td><td class="num">${fmt(n)}</td></tr>`).join('')
+      : '<tr><td colspan="4" class="text-secondary">Seçili aralıkta saldırı yok.</td></tr>';
     lineChart($('timeline'), s.timeline.map(r => r.t), [
       {label: 'Normal', color: '#38bdf8', data: s.timeline.map(r => r.n - r.a)},
       {label: 'Saldırı', color: '#f87171', data: s.timeline.map(r => r.a)}]);
@@ -153,8 +229,9 @@ async function refresh() {
       : '<li class="list-group-item text-secondary">—</li>';
     const al = await (await fetch('{{ url_for("views.api_alerts") }}?limit=10')).json();
     if (al.length) $('alertRows').innerHTML = al.map(a =>
-      `<tr><td class="mono">${esc(a.ts.slice(11))}</td><td><span class="badge text-bg-${SEV[a.severity]||'secondary'} sev">${esc(a.severity)}</span></td>
-       <td>${esc(a.attack_cat)}</td><td class="mono">${esc(a.src_ip || '-')}</td><td>${esc(a.message)}</td></tr>`).join('');
+      `<tr><td class="mono">${esc(a.ts.slice(11))}</td><td><span class="badge text-bg-${SEV[a.severity]||'secondary'} sev${a.severity==='kritik'?' sev-kritik':''}">${esc(a.severity)}</span></td>
+       <td>${esc(a.attack_cat)}</td><td>${mitreTag(a.attack_cat, a.message)}</td><td class="mono">${esc(a.src_ip || '-')}</td>
+       <td><a href="{{ url_for('views.alerts') }}/${a.id}" class="text-reset">${esc(a.message)}</a></td></tr>`).join('');
   } catch (e) { console.error(e); }
 }
 refresh();

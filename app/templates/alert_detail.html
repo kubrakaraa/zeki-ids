@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import sev %}
+{% from "_macros.html" import sev, status %}
 {% block title %}Uyarı #{{ a.id }}{% endblock %}
 {% block content %}
 <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
@@ -7,7 +7,7 @@
     <a href="{{ url_for('views.alerts') }}" class="small">← Uyarılar</a>
     <h1 class="h4 mb-1 mt-1">Uyarı #{{ a.id }} — {{ a.attack_cat or 'Saldırı' }} {{ sev(a.severity) }}</h1>
     <div class="small text-secondary">{{ a.ts.replace('T', ' ') }}{% if source %} · Kaynak: {{ source }}{% endif %}
-      · Durum: {% if a.acknowledged %}<strong>onaylandı</strong> ({{ a.ack_by }}, {{ (a.ack_at or '').replace('T',' ') }}){% else %}<strong>açık</strong>{% endif %}</div>
+      · Durum: {{ status(a.status) }}{% if a.status_by %} <span class="text-secondary">({{ a.status_by }}, {{ (a.status_at or '').replace('T',' ') }})</span>{% endif %}</div>
   </div>
   {% if g.user.role == 'admin' %}
   <div class="d-flex gap-2">
@@ -44,10 +44,57 @@
   <div class="fw-semibold mb-1">Ne oldu?</div>
   <div>{{ a.message }}</div>
   {% if cat_desc %}<div class="small text-secondary mt-2"><strong>{{ a.attack_cat }}:</strong> {{ cat_desc }}</div>{% endif %}
+  {% set m = mitre(a.attack_cat, a.message) %}
+  {% if m %}<div class="small mt-2">MITRE ATT&amp;CK: <a class="mitre" href="{{ m.url }}" target="_blank" rel="noopener">{{ m.id }}</a>
+    {{ m.name }} <span class="text-secondary">· Taktik: {{ m.tactic }}</span></div>{% endif %}
 </div></div>
+
+<div class="card mb-3">
+  <div class="card-header d-flex justify-content-between align-items-center">
+    <span>Analist iş akışı</span>{{ status(a.status) }}</div>
+  <div class="card-body">
+    {% if g.user.role == 'admin' %}
+    <form method="post" action="{{ url_for('views.alert_status', alert_id=a.id) }}">
+      <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+      <label class="form-label small">Analist notu <span class="text-secondary">(isteğe bağlı — ör. "kendi port tarama testim, yanlış alarm değil")</span></label>
+      <textarea name="note" class="form-control mb-2" rows="2" maxlength="2000" placeholder="Bu uyarıyla ilgili bulgularınızı yazın…"></textarea>
+      <div class="status-flow">
+        {% for k, v in statuses.items() %}
+          <button name="status" value="{{ k }}" class="btn btn-sm {{ 'btn-outline-success' if k == 'cozuldu' else 'btn-outline-secondary' }} {{ 'cur' if (a.status or 'yeni') == k }}">{{ v }}</button>
+        {% endfor %}
+      </div>
+      <div class="form-text">Yeni → İnceleniyor → Çözüldü / Yanlış alarm. Çözüldü ve Yanlış alarm uyarıyı kapatır.</div>
+    </form>
+    {% endif %}
+    {% if a.note %}<div class="small text-secondary mt-3 mb-1">Son not{% if a.status_by %} — {{ a.status_by }}{% endif %}</div>
+      <div class="note-box">{{ a.note }}</div>
+    {% elif g.user.role != 'admin' %}<div class="small text-secondary">Henüz analist notu yok.</div>{% endif %}
+  </div>
+</div>
 
 <div class="row g-3 mb-3">
   <div class="col-lg-7">
+    {% if a.attack_cat == 'Önleme' %}
+    {#- Önleme uyarısı bir tespit değil, sistemin aldığı aksiyondur — karar kartı yerine aksiyon özeti -#}
+    <div class="card h-100"><div class="card-header">Alınan aksiyon (Önleme modülü)</div>
+      <div class="card-body">
+        <div class="d-flex align-items-center gap-2 mb-2">
+          <svg class="ic" viewBox="0 0 24 24" style="width:26px;height:26px;color:#6ee7b7"><circle cx="12" cy="12" r="9"/><path d="m5.7 5.7 12.6 12.6"/></svg>
+          <div class="fw-semibold">{{ a.src_ip }} adresinden gelen trafik engellendi</div></div>
+        <div class="small text-secondary mb-3">Aynı kaynaktan kısa sürede birden fazla yüksek riskli akış geldiği için sistem
+          IP adresini otomatik olarak engelleme listesine aldı (MITRE ATT&amp;CK <strong>M1037 – Filter Network Traffic</strong>).</div>
+        {% if summary and summary.block %}
+        <table class="table table-sm mb-0 small">
+          <tr><th>Durum</th><td>{% if summary.block.active %}<span class="badge text-bg-danger">engelli</span>{% else %}<span class="badge text-bg-light">pasif (süresi doldu / kaldırıldı)</span>{% endif %}</td></tr>
+          <tr><th>Engellenme</th><td class="mono">{{ (summary.block.blocked_at or '-').replace('T',' ') }}</td></tr>
+          <tr><th>Bitiş</th><td class="mono">{{ (summary.block.expires_at or 'süresiz').replace('T',' ') }}</td></tr>
+          <tr><th>Neden</th><td>{{ summary.block.reason }}</td></tr>
+          <tr><th>Engelleyen</th><td>{{ summary.block.blocked_by }}</td></tr>
+        </table>
+        {% endif %}
+        {% if g.user.role == 'admin' %}<a class="btn btn-sm btn-outline-dark mt-3" href="{{ url_for('views.blocked') }}">Engelli IP'ler →</a>{% endif %}
+      </div></div>
+    {% else %}
     <div class="card h-100"><div class="card-header">Karar nasıl verildi? (Nihai Karar Motoru)</div>
       <div class="card-body">
         <div class="row g-2 text-center mb-3">
@@ -78,6 +125,7 @@
         <div class="alert alert-info small mt-3 mb-0"><strong>{{ rule }} kuralı:</strong> {{ rule_desc }}</div>
         {% endif %}
       </div></div>
+    {% endif %}
   </div>
   <div class="col-lg-5">
     <div class="card h-100"><div class="card-header">Bağlantı bilgileri</div>

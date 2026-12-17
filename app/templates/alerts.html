@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import sev as sevb %}
+{% from "_macros.html" import sev as sevb, status as stb %}
 {% block title %}Uyarılar{% endblock %}
 {% block content %}
 <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
@@ -11,6 +11,10 @@
         {% for s in ['düşük','orta','yüksek','kritik'] %}
           <option value="{{ s }}" {{ 'selected' if sev==s }}>{{ s|capitalize }} ve üstü</option>
         {% endfor %}
+      </select>
+      <select name="durum" class="form-select form-select-sm" onchange="this.form.submit()">
+        <option value="">Tüm durumlar</option>
+        {% for k, v in statuses.items() %}<option value="{{ k }}" {{ 'selected' if st==k }}>{{ v }}</option>{% endfor %}
       </select>
       <div class="form-check form-switch text-nowrap mt-1">
         <input class="form-check-input" type="checkbox" name="acik" value="1" id="acik"
@@ -31,7 +35,7 @@
 <div class="card">
   <div class="table-responsive">
     <table class="table table-sm table-hover mb-0">
-      <thead><tr><th>#</th><th>Zaman</th><th>Önem</th><th>Tür</th><th>Kaynak IP</th><th>Mesaj</th><th>Durum</th></tr></thead>
+      <thead><tr><th>#</th><th>Zaman</th><th>Önem</th><th>Tür</th><th>ATT&amp;CK</th><th>Kaynak IP</th><th>Mesaj</th><th>Durum</th></tr></thead>
       <tbody>
       {% for a in alerts %}
         <tr class="{{ '' if a.acknowledged else 'fw-semibold' }}">
@@ -39,22 +43,25 @@
           <td class="mono text-nowrap">{{ a.ts.replace('T',' ') }}</td>
           <td>{{ sevb(a.severity) }}</td>
           <td>{{ a.attack_cat }}</td>
+          {% set m = mitre(a.attack_cat, a.message) %}
+          <td>{% if m %}<a class="mitre" href="{{ m.url }}" target="_blank" rel="noopener" title="{{ m.name }} · {{ m.tactic }}">{{ m.id }}</a>{% endif %}</td>
           <td class="mono">{{ a.src_ip or '-' }}</td>
           <td><a href="{{ url_for('views.alert_detail', alert_id=a.id) }}" class="text-reset">{{ a.message }}</a>
             <a href="{{ url_for('views.alert_detail', alert_id=a.id) }}" class="small ms-1">Detay →</a></td>
           <td class="text-nowrap">
+            {{ stb(a.status) }}
             {% if a.acknowledged %}
-              <span class="text-secondary small">✓ {{ a.ack_by }}</span>
+              <span class="text-secondary small">{{ a.status_by or a.ack_by }}</span>
             {% elif g.user.role == 'admin' %}
-              <form method="post" action="{{ url_for('views.ack_alert', alert_id=a.id) }}">
+              <form method="post" action="{{ url_for('views.ack_alert', alert_id=a.id) }}" style="display:inline">
                 <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
                 <button class="btn btn-sm btn-outline-success py-0">Onayla</button>
               </form>
-            {% else %}<span class="badge text-bg-light">açık</span>{% endif %}
+            {% endif %}
           </td>
         </tr>
       {% else %}
-        <tr><td colspan="7" class="text-secondary p-3">Uyarı bulunmuyor.</td></tr>
+        <tr><td colspan="8" class="text-secondary p-3">Uyarı bulunmuyor.</td></tr>
       {% endfor %}
       </tbody>
     </table>

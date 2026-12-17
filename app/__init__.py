@@ -53,6 +53,10 @@ def create_app(config_path: str | None = None, overrides: dict | None = None) ->
 
     app.jinja_env.globals["csrf_token"] = csrf_token
 
+    from .alert_info import MITRE_BY_CATEGORY, MITRE_BY_RULE, mitre_for
+    app.jinja_env.globals["mitre"] = mitre_for
+    app.jinja_env.globals["MITRE_JS"] = {"rule": MITRE_BY_RULE, "cat": MITRE_BY_CATEGORY}
+
     @app.after_request
     def _security_headers(resp):
         resp.headers.setdefault("X-Frame-Options", "DENY")

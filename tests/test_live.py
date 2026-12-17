@@ -151,6 +151,32 @@ def test_flows_of_a_portscan_are_marked_as_attack():
                           "sport": 50000, "dsport": 53}) is None          # DNS sorgusu bağlanmaz
 
 
+def test_target_reply_is_not_listed_as_attack_source(tmp_path):
+    """Port taramasında hedefin (ör. telefonun) RST yanıtları saldırgan yönünde kaydedilmeli."""
+    import time as _t
+    from collections import deque
+    from ids.db import Database
+    from ids.decision import FinalDecisionEngine
+    from ids.netcap import LiveMonitor
+    from ids.prevention import PreventionEngine
+    from ids.rules import RuleHit
+    attacker, target = "10.107.33.37", "10.107.33.125"
+    m = LiveMonitor.__new__(LiveMonitor)
+    m.db = Database(tmp_path / "t.db")
+    m.engine = PreventionEngine(m.db, {"execute_firewall": False})
+    m.decision = FinalDecisionEngine({}, mode="live")
+    m.baseline = type("B", (), {"ready": True, "learn": lambda self, df: None, "score": lambda self, df: None})()
+    m.get_detector = lambda: None
+    m.trusted_ports, m.hit_link_seconds, m.ai_alerts, m.proc_ms = set(), 60, 0, deque(maxlen=50)
+    hit = RuleHit(0, "PortScan", "Reconnaissance", "orta", attacker, target, "15 port", 15)
+    m._hit_pairs = {(attacker, target): (_t.time(), hit)}
+    base = {"proto": "tcp", "service": "-", "state": "RST"}
+    m._process_flows([dict(base, srcip=attacker, dstip=target, sport=50001, dsport=22),
+                      dict(base, srcip=target, dstip=attacker, sport=23, dsport=50002)])   # hedefin yanıtı
+    srcs = {r["ip"] for r in m.db.stats(minutes=60)["top_sources"]}
+    assert srcs == {attacker}
+
+
 def test_live_counters_reset():
     from collections import defaultdict, deque
     from ids.netcap import LiveMonitor

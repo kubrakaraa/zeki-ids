@@ -3,37 +3,83 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{% block title %}Zeki IDS{% endblock %} · Zeki Saldırı Tespit ve Önleme</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%230f172a' d='M12 2 4 5v6c0 5 3.4 9.7 8 11 4.6-1.3 8-6 8-11V5z'/%3E%3C/svg%3E">
+  <title>{% block title %}Zeki IDS{% endblock %} · Zeki IDS Güvenlik Konsolu</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%2322d3ee' d='M12 2 4 5v6c0 5 3.4 9.7 8 11 4.6-1.3 8-6 8-11V5z'/%3E%3C/svg%3E">
   <link href="{{ url_for('static', filename='style.css') }}" rel="stylesheet">
 </head>
-<body>
+{% macro icon(name) -%}
+<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">
+{%- if name == 'pano' %}<rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/>
+{%- elif name == 'uyari' %}<path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/>
+{%- elif name == 'canli' %}<path d="M3 12h4l3-8 4 16 3-8h4"/>
+{%- elif name == 'rapor' %}<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>
+{%- elif name == 'tespit' %}<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>
+{%- elif name == 'dosya' %}<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M12 18v-6M9 15l3-3 3 3"/>
+{%- elif name == 'engel' %}<circle cx="12" cy="12" r="9"/><path d="m5.7 5.7 12.6 12.6"/>
+{%- elif name == 'model' %}<rect x="5" y="5" width="14" height="14" rx="2"/><path d="M9 9h6v6H9zM9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/>
+{%- elif name == 'ayar' %}<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>
+{%- elif name == 'kullanici' %}<circle cx="9" cy="8" r="4"/><path d="M2 21v-1a6 6 0 0 1 12 0v1M16 3.1a4 4 0 0 1 0 7.8M22 21v-1a6 6 0 0 0-4-5.7"/>
+{%- elif name == 'cikis' %}<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>
+{%- endif -%}
+</svg>
+{%- endmacro %}
+<body class="{{ 'has-sidebar' if g.user else 'no-sidebar' }}">
 {% if g.user %}
-<header class="topbar">
-  <div class="container-fluid">
-    <a class="brand" href="{{ url_for('views.dashboard') }}">
-      <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path fill="#60a5fa" d="M12 2 4 5v6c0 5 3.4 9.7 8 11 4.6-1.3 8-6 8-11V5z"/><path fill="#0f172a" d="m10.5 15.2-3-3 1.4-1.4 1.6 1.6 4.6-4.6 1.4 1.4z"/></svg>
-      Zeki IDS
-    </a>
-    <nav class="nav">
-      {% set ep = request.endpoint %}
-      {% set items = [('views.dashboard','Pano'),('views.alerts','Uyarılar'),('views.reports','Raporlar')] %}
-      {% if g.user.role == 'admin' %}
-        {% set items = items + [('views.live','Canlı Ağ'),('views.detections','Tespitler'),('views.analyze','Dosya Analizi'),
-                                ('views.blocked',"Engelli IP'ler"),('views.models_page','Modeller'),('views.settings','Ayarlar'),('views.users','Kullanıcılar')] %}
-      {% endif %}
-      {% for e, label in items %}
-        <a class="{{ 'active' if ep == e }}" href="{{ url_for(e) }}">{{ label }}</a>
+{% set ep = request.endpoint %}
+<aside class="sidebar" id="sidebar">
+  <a class="sb-brand" href="{{ url_for('views.dashboard') }}">
+    <svg width="30" height="30" viewBox="0 0 24 24" aria-hidden="true">
+      <defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#22d3ee"/><stop offset="1" stop-color="#6366f1"/></linearGradient></defs>
+      <path fill="url(#lg)" d="M12 2 4 5v6c0 5 3.4 9.7 8 11 4.6-1.3 8-6 8-11V5z"/>
+      <path fill="#0b1120" d="m10.5 15.2-3-3 1.4-1.4 1.6 1.6 4.6-4.6 1.4 1.4z"/></svg>
+    <span><b>Zeki IDS</b><small>Güvenlik Operasyon Konsolu</small></span>
+  </a>
+  {% set sections = [('İzleme', [('views.dashboard','Pano','pano'), ('views.alerts','Uyarılar','uyari'),
+                                  ('views.live','Canlı Ağ','canli', 'admin')]),
+                     ('Analiz', [('views.reports','Raporlar','rapor'), ('views.detections','Tespitler','tespit', 'admin'),
+                                 ('views.analyze','Dosya Analizi','dosya', 'admin')]),
+                     ('Yönetim', [('views.blocked',"Engelli IP'ler",'engel', 'admin'), ('views.models_page','Modeller','model', 'admin'),
+                                  ('views.settings','Ayarlar','ayar', 'admin'), ('views.users','Kullanıcılar','kullanici', 'admin')])] %}
+  <nav class="sb-nav">
+    {% for title, links in sections %}
+      {% set visible = [] %}
+      {% for l in links %}{% if l|length < 4 or g.user.role == 'admin' %}{% set _ = visible.append(l) %}{% endif %}{% endfor %}
+      {% if visible %}
+      <div class="sb-title">{{ title }}</div>
+      {% for l in visible %}
+        <a class="sb-link {{ 'active' if ep == l[0] }}" href="{{ url_for(l[0]) }}">{{ icon(l[2]) }}<span>{{ l[1] }}</span>
+          {% if l[0] == 'views.alerts' %}<em class="sb-count" id="sbOpen" hidden></em>{% endif %}</a>
       {% endfor %}
-    </nav>
-    <div class="userbox">
-      <a href="{{ url_for('auth.change_password') }}" style="color:#e2e8f0" title="Şifre değiştir">{{ g.user.username }}</a>
-      <span class="badge {{ 'text-bg-warning' if g.user.role=='admin' else 'text-bg-light' }}">
-        {{ 'Yönetici' if g.user.role=='admin' else 'Gözlemci' }}</span>
-      <a class="btn btn-sm btn-outline-light" href="{{ url_for('auth.logout') }}">Çıkış</a>
+      {% endif %}
+    {% endfor %}
+  </nav>
+  <div class="sb-foot">
+    <div class="sb-user">
+      <span class="avatar">{{ g.user.username[:1]|upper }}</span>
+      <span><a href="{{ url_for('auth.change_password') }}" title="Şifre değiştir">{{ g.user.username }}</a>
+        <small>{{ 'Yönetici' if g.user.role=='admin' else 'Gözlemci' }}</small></span>
+      <a class="sb-logout" href="{{ url_for('auth.logout') }}" title="Çıkış">{{ icon('cikis') }}</a>
     </div>
   </div>
-</header>
+</aside>
+
+<div class="shell">
+  <header class="appbar">
+    <button class="sb-toggle" type="button" onclick="document.body.classList.toggle('sb-open')" aria-label="Menü">☰</button>
+    {% set ns = namespace(sec='') %}
+    {% for title, links in sections %}{% for l in links %}{% if l[0] == ep %}{% set ns.sec = title %}{% endif %}{% endfor %}{% endfor %}
+    {% if not ns.sec %}{% set ns.sec = {'views.alert_detail': 'İzleme', 'views.search': 'Arama'}.get(ep, 'Zeki IDS') %}{% endif %}
+    <div class="crumb"><span class="text-secondary">{{ ns.sec }}</span> / <strong>{{ self.title() }}</strong></div>
+    <form class="appsearch" action="{{ url_for('views.search') }}" method="get" role="search">
+      <svg class="ic" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
+      <input name="q" value="{{ request.args.get('q', '') if ep == 'views.search' }}" placeholder="IP adresi veya uyarı ara…  ( / )" aria-label="Ara">
+    </form>
+    <div class="chips">
+      <span class="chip" id="chipLive" title="Gerçek ağ izleme"><i></i>Canlı ağ: <b>—</b></span>
+      <span class="chip" id="chipSim" title="Simülasyon akışı"><i></i>Simülasyon: <b>—</b></span>
+      <span class="chip chip-clock" id="clock">--:--:--</span>
+    </div>
+  </header>
 {% endif %}
 
 <main class="container-fluid">
@@ -45,6 +91,62 @@
   {% endwith %}
   {% block content %}{% endblock %}
 </main>
+{% if g.user %}</div>{% endif %}
+
+<script>window.MITRE = {{ MITRE_JS | tojson }};
+/* Uyarı türü + mesajdan MITRE ATT&CK tekniği (sunucudaki mitre_for ile aynı mantık) */
+window.mitreUrl = id => `https://attack.mitre.org/${id[0] === 'M' ? 'mitigations' : 'techniques'}/${id.replace('.', '/')}/`;
+window.mitreFor = function (cat, msg) {
+  msg = msg || '';
+  if (cat === 'Önleme') return MITRE.cat['Önleme'];
+  const rules = Object.keys(MITRE.rule).sort((a, b) => b.length - a.length);
+  for (const r of rules) if (new RegExp('\\b' + r.replace(/[-]/g, '\\-') + '\\b').test(msg)) return MITRE.rule[r];
+  return MITRE.cat[cat] || null;
+};
+window.mitreTag = function (cat, msg) {
+  const m = mitreFor(cat, msg); if (!m) return '';
+  return `<a class="mitre${m[0][0] === 'M' ? ' mitre-m' : ''}" href="${mitreUrl(m[0])}" target="_blank" rel="noopener" title="${m[1]} · ${m[2]}">${m[0]}</a>`;
+};
+</script>
 {% block scripts %}{% endblock %}
+{% if g.user %}
+<div class="toast-wrap" id="toasts" aria-live="polite"></div>
+<script>
+/* Üst çubuk: saat, sistem durumu, açık uyarı sayısı + yeni uyarı bildirimleri */
+(function () {
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const z = n => String(n).padStart(2, '0');
+  const tick = () => { const d = new Date(); document.getElementById('clock').textContent = `${z(d.getHours())}:${z(d.getMinutes())}:${z(d.getSeconds())}`; };
+  tick(); setInterval(tick, 1000);
+  document.addEventListener('keydown', e => {   // "/" tuşu aramaya odaklanır (gerçek konsollardaki gibi)
+    if (e.key === '/' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) {
+      e.preventDefault(); document.querySelector('.appsearch input').focus(); }
+  });
+  const chip = (id, on, txt) => { const el = document.getElementById(id); el.classList.toggle('on', on); el.querySelector('b').textContent = txt; };
+  let lastId = null;
+  async function poll() {
+    try {
+      const s = await (await fetch('{{ url_for("views.api_stats") }}')).json();
+      chip('chipLive', s.live_running, s.live_running ? 'açık' : 'kapalı');
+      chip('chipSim', s.stream_running, s.stream_running ? 'açık' : 'kapalı');
+      const o = document.getElementById('sbOpen');
+      if (o) { o.hidden = !s.unacknowledged_alerts; o.textContent = s.unacknowledged_alerts > 99 ? '99+' : s.unacknowledged_alerts; }
+      const al = await (await fetch('{{ url_for("views.api_alerts") }}?limit=5')).json();
+      const top = al.length ? al[0].id : 0;
+      if (lastId !== null) al.filter(a => a.id > lastId).reverse().forEach(a => {
+        const el = document.createElement('div');
+        el.className = 'toast sev-' + (a.severity || '');
+        el.innerHTML = `<div class="t-title">⚠ ${esc(a.attack_cat || 'Uyarı')} · ${esc(a.severity || '')} ${mitreTag(a.attack_cat, a.message)}</div>
+          <div>${esc(a.message)}</div><div class="mt-1"><a href="{{ url_for('views.alerts') }}/${a.id}">Ayrıntı →</a></div>`;
+        document.getElementById('toasts').appendChild(el);
+        setTimeout(() => el.remove(), 8000);
+      });
+      lastId = Math.max(lastId ?? 0, top);
+    } catch (e) { /* oturum kapanmış olabilir */ }
+  }
+  poll(); setInterval(poll, 5000);
+})();
+</script>
+{% endif %}
 </body>
 </html>

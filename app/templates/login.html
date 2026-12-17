@@ -1,29 +1,52 @@
 {% extends "base.html" %}
 {% block title %}Giriş{% endblock %}
 {% block content %}
-<div class="login-wrap">
-  <div class="text-center mb-4">
-    <svg width="44" height="44" viewBox="0 0 24 24" aria-hidden="true"><path fill="#0f172a" d="M12 2 4 5v6c0 5 3.4 9.7 8 11 4.6-1.3 8-6 8-11V5z"/><path fill="#60a5fa" d="m10.5 15.2-3-3 1.4-1.4 1.6 1.6 4.6-4.6 1.4 1.4z"/></svg>
-    <h1 class="h4 mt-2 mb-0">Zeki Saldırı Tespit ve Önleme Sistemi</h1>
-    <div class="text-secondary small">Yapay zekâ destekli ağ güvenliği</div>
-  </div>
-  <div class="card">
-    <div class="card-body p-4">
-      <form method="post">
-        <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
-        <div class="mb-3">
-          <label class="form-label">Kullanıcı adı</label>
-          <input name="username" class="form-control" autofocus required>
-        </div>
-        <div class="mb-3">
-          <label class="form-label">Şifre</label>
-          <input name="password" type="password" class="form-control" required>
-        </div>
-        <button class="btn btn-dark w-100">Giriş yap</button>
-      </form>
+<div class="login-split">
+  <section class="login-hero">
+    <div class="d-flex align-items-center gap-2">
+      <svg width="34" height="34" viewBox="0 0 24 24" aria-hidden="true">
+        <defs><linearGradient id="lgl" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#22d3ee"/><stop offset="1" stop-color="#6366f1"/></linearGradient></defs>
+        <path fill="url(#lgl)" d="M12 2 4 5v6c0 5 3.4 9.7 8 11 4.6-1.3 8-6 8-11V5z"/><path fill="#050816" d="m10.5 15.2-3-3 1.4-1.4 1.6 1.6 4.6-4.6 1.4 1.4z"/></svg>
+      <div><div class="fw-semibold" style="color:#fff">Zeki IDS</div>
+        <div class="login-meta" style="text-transform:uppercase;letter-spacing:.1em">Güvenlik Operasyon Konsolu</div></div>
     </div>
-  </div>
-  <p class="text-secondary small mt-3 text-center">İlk kurulum: <code>admin / admin123</code> (yönetici),
-    <code>gozlemci / gozlemci123</code> (gözlemci) — ilk girişte şifre değiştirmeniz istenir.</p>
+    <div>
+      <h1>Ağınızdaki tehditleri <em>yapay zekâ</em> ile görün, anında durdurun.</h1>
+      <p class="lead">Kural tabanlı tespit, makine öğrenmesi ve anomali tespitini tek bir karar motorunda birleştiren hibrit saldırı tespit ve önleme sistemi.</p>
+      <div class="feat">
+        <div><svg class="ic" viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>
+          <span><b>Gerçek zamanlı izleme</b>Ağ kartından canlı paket yakalama ve akış analizi</span></div>
+        <div><svg class="ic" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2"/><path d="M9 9h6v6H9z"/></svg>
+          <span><b>Hibrit tespit</b>İmza kuralları + Ensemble/XGBoost + Isolation Forest</span></div>
+        <div><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m5.7 5.7 12.6 12.6"/></svg>
+          <span><b>Otomatik önleme</b>Riskli IP'leri engelleme, anlık masaüstü ve telefon bildirimi</span></div>
+      </div>
+    </div>
+    <div class="login-meta">UNSW-NB15 · MITRE ATT&amp;CK eşlemeli uyarılar · Çevrimdışı çalışır</div>
+  </section>
+
+  <section class="login-form">
+    <div class="card">
+      <div class="card-body p-4">
+        <h2 class="h4 mb-1">Oturum aç</h2>
+        <div class="small text-secondary mb-3">Devam etmek için hesabınızla giriş yapın.</div>
+        <form method="post">
+          <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+          <div class="mb-3">
+            <label class="form-label">Kullanıcı adı</label>
+            <input name="username" class="form-control" autocomplete="username" autofocus required>
+          </div>
+          <div class="mb-3">
+            <label class="form-label">Şifre</label>
+            <input name="password" type="password" class="form-control" autocomplete="current-password" required>
+          </div>
+          <button class="btn btn-dark w-100">Giriş yap</button>
+        </form>
+        <details class="small text-secondary mt-3"><summary>İlk kurulum bilgisi</summary>
+          <div class="mt-1"><code>admin / admin123</code> (yönetici), <code>gozlemci / gozlemci123</code> (gözlemci) —
+            ilk girişte şifre değiştirmeniz istenir.</div></details>
+      </div>
+    </div>
+  </section>
 </div>
 {% endblock %}

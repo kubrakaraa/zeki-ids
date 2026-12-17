@@ -100,3 +100,19 @@ def test_firewall_command_rejects_injection():
     with pytest.raises(ValueError):
         firewall_commands("1.2.3.4; rm -rf /")
     assert "203.0.113.9" in " ".join(firewall_commands("203.0.113.9"))
+
+
+def test_old_database_is_migrated(tmp_path):
+    """Eski sürümde oluşturulmuş veritabanına yeni uyarı durumu sütunları eklenmeli."""
+    import sqlite3
+    p = tmp_path / "eski.db"
+    c = sqlite3.connect(p)
+    c.executescript("""CREATE TABLE alerts (id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT NOT NULL,
+        detection_id INTEGER, src_ip TEXT, severity TEXT NOT NULL, attack_cat TEXT, message TEXT NOT NULL,
+        acknowledged INTEGER NOT NULL DEFAULT 0, ack_by TEXT, ack_at TEXT);
+        INSERT INTO alerts(ts, severity, message, acknowledged) VALUES ('2026-10-10T10:00:00', 'orta', 'eski açık', 0);
+        INSERT INTO alerts(ts, severity, message, acknowledged) VALUES ('2026-10-10T10:01:00', 'orta', 'eski onaylı', 1);""")
+    c.commit(); c.close()
+    db = Database(p)
+    rows = {r["message"]: r["status"] for r in db.list_alerts()}
+    assert rows == {"eski açık": "yeni", "eski onaylı": "cozuldu"}

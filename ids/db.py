@@ -92,6 +92,8 @@ CREATE TABLE IF NOT EXISTS audit_log (
 """
 
 SEVERITY_ORDER = {"kritik": 4, "yüksek": 3, "orta": 2, "düşük": 1}
+ALERT_STATUSES = {"yeni": "Yeni", "inceleniyor": "İnceleniyor", "cozuldu": "Çözüldü",
+                  "yanlis_alarm": "Yanlış alarm"}
 
 
 def now() -> str:
@@ -109,6 +111,13 @@ class Database:
             cols = {r[1] for r in c.execute("PRAGMA table_info(users)")}
             if "must_change" not in cols:   # eski veritabanları için geçiş
                 c.execute("ALTER TABLE users ADD COLUMN must_change INTEGER NOT NULL DEFAULT 0")
+            acols = {r[1] for r in c.execute("PRAGMA table_info(alerts)")}
+            for col, ddl in (("status", "TEXT NOT NULL DEFAULT 'yeni'"), ("note", "TEXT"),
+                             ("status_by", "TEXT"), ("status_at", "TEXT")):
+                if col not in acols:   # uyarı yaşam döngüsü (Yeni → İnceleniyor → Çözüldü / Yanlış alarm)
+                    c.execute(f"ALTER TABLE alerts ADD COLUMN {col} {ddl}")
+            if "status" not in acols:   # eski onaylı uyarılar "çözüldü" sayılır
+                c.execute("UPDATE alerts SET status='cozuldu' WHERE acknowledged=1")
 
     @contextmanager
     def conn(self):
@@ -212,13 +221,16 @@ class Database:
                                (since,)).fetchall()
             by_sev = c.execute("SELECT severity k, COUNT(*) n FROM alerts WHERE ts>=? GROUP BY k",
                                (since,)).fetchall()
+            width = 16 if minutes <= 180 else 13      # ≤3 saat: dakikalık, üstü: saatlik gruplama
             timeline = c.execute(
-                "SELECT substr(ts,1,16) m, COUNT(*) n, SUM(is_attack) a FROM detections "
+                f"SELECT substr(ts,1,{width}) m, COUNT(*) n, SUM(is_attack) a FROM detections "
                 "WHERE ts>=? GROUP BY m ORDER BY m", (since,)).fetchall()
             top_src = c.execute(
                 "SELECT src_ip k, COUNT(*) n FROM detections WHERE ts>=? AND is_attack=1 "
                 "AND src_ip IS NOT NULL GROUP BY src_ip ORDER BY n DESC LIMIT 8", (since,)).fetchall()
             unack = c.execute("SELECT COUNT(*) n FROM alerts WHERE acknowledged=0").fetchone()["n"]
+            open_sev = c.execute("SELECT severity k, COUNT(*) n FROM alerts WHERE acknowledged=0 "
+                                 "GROUP BY k").fetchall()
             blocked = c.execute("SELECT COUNT(*) n FROM blocked_ips WHERE active=1").fetchone()["n"]
             # Simülasyonda gerçek etiket biliniyorsa canlı doğruluk
             live = c.execute(
@@ -230,9 +242,12 @@ class Database:
             "normal": tot["n"] - tot["a"],
             "by_category": {r["k"]: r["n"] for r in by_cat},
             "by_severity": {r["k"]: r["n"] for r in by_sev},
-            "timeline": [{"t": r["m"][11:], "n": r["n"], "a": r["a"] or 0} for r in timeline],
+            "timeline": [{"t": r["m"][11:] if width == 16 else f"{r['m'][8:10]}.{r['m'][5:7]} {r['m'][11:13]}:00",
+                          "n": r["n"], "a": r["a"] or 0} for r in timeline],
+            "minutes": minutes,
             "top_sources": [{"ip": r["k"], "n": r["n"]} for r in top_src],
             "unacknowledged_alerts": unack,
+            "open_by_severity": {r["k"]: r["n"] for r in open_sev if r["k"]},
             "blocked_ips": blocked,
             "live_accuracy": (live["ok"] / live["n"]) if live["n"] else None,
         }
@@ -279,13 +294,39 @@ class Database:
 
     def ack_alert(self, alert_id: int, username: str):
         with self.conn() as c:
-            c.execute("UPDATE alerts SET acknowledged=1, ack_by=?, ack_at=? WHERE id=?",
-                      (username, now(), alert_id))
+            c.execute("UPDATE alerts SET acknowledged=1, ack_by=?, ack_at=?, "
+                      "status=CASE WHEN status IN ('yeni','inceleniyor') THEN 'cozuldu' ELSE status END, "
+                      "status_by=?, status_at=? WHERE id=?",
+                      (username, now(), username, now(), alert_id))
 
     def ack_all(self, username: str):
         with self.conn() as c:
-            c.execute("UPDATE alerts SET acknowledged=1, ack_by=?, ack_at=? WHERE acknowledged=0",
-                      (username, now()))
+            c.execute("UPDATE alerts SET acknowledged=1, ack_by=?, ack_at=?, status='cozuldu', "
+                      "status_by=?, status_at=? WHERE acknowledged=0",
+                      (username, now(), username, now()))
+
+    def set_alert_status(self, alert_id: int, status: str, username: str, note: str | None = None):
+        """Analist iş akışı: yeni → inceleniyor → çözüldü / yanlış alarm (+ isteğe bağlı not)."""
+        if status not in ALERT_STATUSES:
+            raise ValueError(f"geçersiz durum: {status}")
+        closed = status in ("cozuldu", "yanlis_alarm")
+        with self.conn() as c:
+            c.execute("UPDATE alerts SET status=?, status_by=?, status_at=?, acknowledged=?, "
+                      "ack_by=CASE WHEN ? THEN ? ELSE NULL END, ack_at=CASE WHEN ? THEN ? ELSE NULL END, "
+                      "note=COALESCE(?, note) WHERE id=?",
+                      (status, username, now(), int(closed), closed, username, closed, now(),
+                       note, alert_id))
+
+    def search(self, q: str, limit: int = 100) -> dict:
+        """Üst çubuktaki arama: IP adresi ya da uyarı mesajında geçen metin."""
+        like = f"%{q}%"
+        return {
+            "alerts": self._all("SELECT * FROM alerts WHERE src_ip=? OR message LIKE ? "
+                                "ORDER BY id DESC LIMIT ?", (q, like, limit)),
+            "detections": self._all("SELECT * FROM detections WHERE src_ip=? OR dst_ip=? "
+                                    "ORDER BY id DESC LIMIT ?", (q, q, limit)),
+            "blocked": self._one("SELECT * FROM blocked_ips WHERE ip=?", (q,)),
+        }
 
     # ------------------------------------------------------------ blocked ips
     def block_ip(self, ip, reason, minutes, hits=0, command=None, by="sistem"):

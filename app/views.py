@@ -58,7 +58,10 @@ def dashboard():
 @login_required
 def api_stats():
     s = services()
-    minutes = int(request.args.get("minutes", 60))
+    try:   # pano zaman aralığı: 15 dk – 30 gün
+        minutes = max(1, min(int(request.args.get("minutes", 60)), 43200))
+    except ValueError:
+        minutes = 60
     st = s.db.stats(minutes=minutes)
     st.update(stream_running=s.stream_running, processed=s.stream_processed,
               live_running=s.live_running,
@@ -78,10 +81,15 @@ def api_alerts():
 @bp.route("/uyarilar")
 @login_required
 def alerts():
+    from ids.db import ALERT_STATUSES
     only_open = request.args.get("acik") == "1"
     sev = request.args.get("seviye") or None
+    st = request.args.get("durum") or None
     rows = services().db.list_alerts(limit=500, only_open=only_open, min_severity=sev)
-    return render_template("alerts.html", alerts=rows, only_open=only_open, sev=sev)
+    if st in ALERT_STATUSES:
+        rows = [r for r in rows if (r.get("status") or "yeni") == st]
+    return render_template("alerts.html", alerts=rows, only_open=only_open, sev=sev, st=st,
+                           statuses=ALERT_STATUSES)
 
 
 @bp.route("/uyarilar/<int:alert_id>")
@@ -89,6 +97,7 @@ def alerts():
 def alert_detail(alert_id):
     from .alert_info import (ADVICE, CATEGORY_DESC, DEFAULT_ADVICE, RULE_DESC, SOURCE_LABEL,
                              parse_label, rule_from_text)
+    from ids.db import ALERT_STATUSES
     db = services().db
     a = db.get_alert(alert_id)
     if a is None:
@@ -105,7 +114,7 @@ def alert_detail(alert_id):
         rule_desc=RULE_DESC.get(rule) if rule else None, cat_desc=CATEGORY_DESC.get(cat or ""),
         advice=ADVICE.get(cat or "", DEFAULT_ADVICE), source=SOURCE_LABEL.get((det or {}).get("source"),
                                                                               (det or {}).get("source")),
-        history=history, summary=summary)
+        history=history, summary=summary, statuses=ALERT_STATUSES)
 
 
 @bp.route("/uyarilar/<int:alert_id>/onayla", methods=["POST"])
@@ -113,6 +122,41 @@ def alert_detail(alert_id):
 def ack_alert(alert_id):
     services().db.ack_alert(alert_id, g.user["username"])
     return redirect(request.referrer or url_for("views.alerts"))
+
+
+@bp.route("/uyarilar/<int:alert_id>/durum", methods=["POST"])
+@admin_required
+def alert_status(alert_id):
+    """Analist iş akışı: durum değiştir ve/veya not ekle."""
+    from ids.db import ALERT_STATUSES
+    db = services().db
+    if db.get_alert(alert_id) is None:
+        abort(404)
+    status = request.form.get("status", "")
+    note = (request.form.get("note") or "").strip()[:2000] or None
+    if status not in ALERT_STATUSES:
+        flash("Geçersiz durum", "danger")
+    else:
+        db.set_alert_status(alert_id, status, g.user["username"], note)
+        db.audit(g.user["username"], f"uyarı #{alert_id} durumu: {ALERT_STATUSES[status]}", note or "")
+        flash(f"Uyarı #{alert_id}: {ALERT_STATUSES[status]}", "success")
+    return redirect(url_for("views.alert_detail", alert_id=alert_id))
+
+
+@bp.route("/ara")
+@login_required
+def search():
+    q = (request.args.get("q") or "").strip()[:100]
+    res = services().db.search(q) if q else None
+    is_ip = False
+    if q:
+        try:
+            ipaddress.ip_address(q)
+            is_ip = True
+        except ValueError:
+            pass
+    summary = services().db.ip_summary(q) if is_ip else None
+    return render_template("search.html", q=q, res=res, is_ip=is_ip, summary=summary)
 
 
 @bp.route("/uyarilar/tumunu-onayla", methods=["POST"])

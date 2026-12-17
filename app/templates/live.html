@@ -9,6 +9,12 @@
       <span id="state">{{ 'İzleniyor: ' ~ st.iface if st.running else 'Kapalı' }}</span>
       · Hibrit tespit: kural (imza) + YZ (anomali + ensemble) → Nihai Karar Motoru</div>
   </div>
+  <span class="live-pill" id="livePill" style="{{ '' if st.running else 'display:none' }}">CANLI</span>
+</div>
+
+<div class="attack-banner" id="attackBanner" role="alert">
+  <span class="icon">⚠</span>
+  <div><strong id="abTitle">Saldırı tespit edildi</strong><div class="small" id="abText"></div></div>
 </div>
 
 {% if not ok %}
@@ -33,12 +39,13 @@
           {% else %}<option value="">(arayüz bulunamadı)</option>{% endfor %}
         </select>
         <div class="form-text mb-3">Wi-Fi ile bağlıysanız "Wi-Fi / Wireless", kabloluysa "Ethernet" arayüzünü seçin.</div>
-        <button class="btn btn-success w-100" {{ 'disabled' if not ok }}>İzlemeyi başlat</button>
+        <button class="btn btn-success w-100" id="startBtn" {{ 'disabled' if (not ok or st.running) }}>
+          {{ 'İzleniyor…' if st.running else 'İzlemeyi başlat' }}</button>
       </form>
       <div class="d-flex gap-2 mt-2">
         <form method="post" action="{{ url_for('views.live_control', action='durdur') }}" class="w-100">
           <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
-          <button class="btn btn-outline-secondary w-100">Durdur</button>
+          <button class="btn btn-outline-secondary w-100" id="stopBtn" {{ 'disabled' if not st.running }}>Durdur</button>
         </form>
         <form method="post" action="{{ url_for('views.live_control', action='temel-sifirla') }}" class="w-100"
               onsubmit="return confirm('Öğrenilen normal trafik profili silinsin mi?')">
@@ -67,13 +74,23 @@
   </div>
   <div class="col-lg-7">
     <div class="row g-3">
-      {% for id, label in [('pps','Paket / sn'),('ms','ms / akış'),('active','Açık akış'),
+      {% for id, label in [('pps','Paket / sn'),('ms','İşleme süresi / akış'),('active','Açık akış'),
                            ('done','İncelenen akış'),('rules','Kural tetiklenmesi'),('ai','YZ uyarısı')] %}
       <div class="col-6 col-md-4"><div class="card kpi h-100"><div class="card-body">
-        <div class="label">{{ label }}</div><div class="value {{ 'attack' if id in ('rules','ai') }}" id="k_{{ id }}">–</div>
+        <div class="label">{{ label }}</div><div class="value {{ 'attack' if id in ('rules','ai') }}"><span id="k_{{ id }}">–</span></div>
       </div></div></div>
       {% endfor %}
     </div>
+  </div>
+</div>
+
+<div class="card mb-3">
+  <div class="card-header d-flex justify-content-between align-items-center">
+    <span>Canlı trafik (son 4 dakika)</span><span class="small text-secondary">2 saniyede bir güncellenir</span></div>
+  <div class="card-body">
+    <div class="chart-box" style="height:220px"><canvas id="liveChart"></canvas></div>
+    <div class="legend"><span><i style="background:#38bdf8"></i>Paket / sn</span>
+      <span><i style="background:#f87171"></i>Saldırı akışı (2 sn'de)</span></div>
   </div>
 </div>
 
@@ -89,7 +106,10 @@
     <div class="card h-100"><div class="card-header">Nasıl test edilir?</div><div class="card-body small">
       <p class="mb-2">İzleme açıkken ağınızda kontrollü bir test yapın (yalnızca <strong>kendi</strong> cihazlarınıza):</p>
       <ol class="mb-2">
-        <li><strong>Port tarama:</strong> <a href="https://nmap.org/download.html" target="_blank">Nmap</a>'i kurun, komut satırında
+        <li><strong>Port tarama (ek kurulum gerekmez):</strong> PowerShell'de
+          <code>1..30 | % { $c = New-Object Net.Sockets.TcpClient; try { $c.ConnectAsync("192.168.1.1", $_).Wait(200) | Out-Null } catch {}; $c.Close() }</code>
+          → <em>PortScan</em></li>
+        <li><strong>Port tarama (Nmap ile):</strong> <a href="https://nmap.org/download.html" target="_blank">Nmap</a>'i kurun, komut satırında
           <code>nmap -p 1-200 192.168.1.1</code> (modem adresiniz) çalıştırın → <em>PortScan</em></li>
         <li><strong>Ağ keşfi:</strong> <code>nmap -sn 192.168.1.0/24</code> → <em>HostSweep</em></li>
         <li><strong>Şüpheli port:</strong> PowerShell'de <code>Test-NetConnection 192.168.1.1 -Port 4444</code> → <em>SuspiciousPort</em></li>
@@ -113,11 +133,21 @@
 {% endblock %}
 
 {% block scripts %}
+<script src="{{ url_for('static', filename='charts.js') }}"></script>
 <script>
-const SEV = {kritik:'danger', 'yüksek':'warning', orta:'info', 'düşük':'secondary'};
+const SEV = {kritik:'danger', 'yüksek':'orange', orta:'warning', 'düşük':'secondary'};
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt = n => (n ?? 0).toLocaleString('tr-TR');
-const badge = s => s ? `<span class="badge text-bg-${SEV[s]||'secondary'} sev">${esc(s)}</span>` : '';
+const badge = s => s ? `<span class="badge text-bg-${SEV[s]||'secondary'} sev${s==='kritik'?' sev-kritik':''}">${esc(s)}</span>` : '';
+const fmt1 = n => n == null ? '–' : Number(n).toLocaleString('tr-TR', {maximumFractionDigits: 1});
+const hist = {t: [], pps: [], atk: []}, HMAX = 120;   // 120 × 2 sn = 4 dakika
+let seenHits = null, seenFlowTs = null, bannerTimer = null;
+function showBanner(h) {
+  $('abTitle').textContent = `Saldırı tespit edildi: ${h.rule}`;
+  $('abText').textContent = `${h.src} → ${h.dst || ''} · ${h.detail || ''}`;
+  $('attackBanner').classList.add('show');
+  clearTimeout(bannerTimer); bannerTimer = setTimeout(() => $('attackBanner').classList.remove('show'), 12000);
+}
 const $ = id => document.getElementById(id);
 async function refresh() {
   try {
@@ -125,14 +155,34 @@ async function refresh() {
     $('dot').classList.toggle('on', s.running);
     $('state').textContent = s.running ? `İzleniyor: ${s.iface} (${Math.floor(s.uptime/60)} dk ${s.uptime%60} sn)` : 'Kapalı';
     $('errBox').style.display = s.error ? '' : 'none'; $('errBox').textContent = s.error || '';
-    $('k_pps').textContent = fmt(s.pps); $('k_ms').textContent = s.avg_proc_ms ?? '–';
+    $('k_pps').textContent = fmt1(s.pps); $('k_ms').innerHTML = s.avg_proc_ms == null ? '–' : `${fmt1(s.avg_proc_ms)}<span class="unit">ms</span>`;
+    $('livePill').style.display = s.running ? '' : 'none';
+    $('startBtn').disabled = s.running || {{ 'false' if ok else 'true' }};
+    $('startBtn').textContent = s.running ? 'İzleniyor…' : 'İzlemeyi başlat';
+    $('stopBtn').disabled = !s.running;
     $('k_active').textContent = fmt(s.active_flows); $('k_done').textContent = fmt(s.flows_done);
     $('k_rules').textContent = fmt(Object.values(s.rule_hits).reduce((a,b)=>a+b,0)); $('k_ai').textContent = fmt(s.ai_alerts);
     $('blBar').style.width = (s.baseline_progress*100) + '%';
     $('blText').textContent = s.baseline_ready ? `Öğrenildi (${fmt(s.baseline_flows)} akış). Anomali tespiti aktif.`
       : `Öğreniliyor: ${fmt(s.baseline_flows)}/${fmt(s.baseline_target)} akış. Bu sürede yalnızca kurallar uyarı üretir.`;
-    if (s.recent_hits.length) $('hitRows').innerHTML = s.recent_hits.map(h =>
-      `<tr><td class="mono">${esc(h.ts)}</td><td>${esc(h.rule)}</td><td>${badge(h.severity)}</td><td class="mono">${esc(h.src)}</td><td>${esc(h.detail)}</td></tr>`).join('');
+    const hitKey = h => `${h.ts}|${h.rule}|${h.src}`;
+    if (s.recent_hits.length) {
+      const fresh = seenHits === null ? new Set() : new Set(s.recent_hits.map(hitKey).filter(k => !seenHits.has(k)));
+      $('hitRows').innerHTML = s.recent_hits.map(h =>
+        `<tr class="${fresh.has(hitKey(h)) ? 'flash-row' : ''}"><td class="mono">${esc(h.ts)}</td><td>${esc(h.rule)}</td><td>${badge(h.severity)}</td><td class="mono">${esc(h.src)}</td><td>${esc(h.detail)}</td></tr>`).join('');
+      if (fresh.size) showBanner(s.recent_hits.find(h => fresh.has(hitKey(h))));
+      seenHits = new Set(s.recent_hits.map(hitKey));
+    } else if (seenHits === null) seenHits = new Set();
+    // canlı grafik: paket/sn ve bu yenilemede gelen saldırı akışları
+    const newAtk = seenFlowTs === null ? 0 : s.flows.filter(f => f.is_attack && f.ts > seenFlowTs).length;
+    if (s.flows.length) seenFlowTs = s.flows.reduce((m, f) => f.ts > m ? f.ts : m, seenFlowTs || '');
+    else if (seenFlowTs === null) seenFlowTs = '';
+    { const d = new Date(), z = n => String(n).padStart(2, '0'); hist.t.push(`${z(d.getHours())}:${z(d.getMinutes())}:${z(d.getSeconds())}`); }
+    hist.pps.push(s.running ? (s.pps || 0) : 0); hist.atk.push(newAtk);
+    for (const k of ['t','pps','atk']) if (hist[k].length > HMAX) hist[k].shift();
+    lineChart($('liveChart'), hist.t, [
+      {label: 'Paket / sn', color: '#38bdf8', data: hist.pps},
+      {label: 'Saldırı', color: '#f87171', data: hist.atk}]);
     if (s.flows.length) $('flowRows').innerHTML = s.flows.map(f =>
       `<tr class="${f.is_attack ? 'table-danger' : ''}"><td class="mono">${esc(f.ts.slice(11))}</td><td class="mono">${esc(f.src_ip)}</td>
        <td class="mono">${esc(f.dst_ip||'')}</td><td>${esc(f.proto||'')}</td><td>${esc(f.service||'')}</td>

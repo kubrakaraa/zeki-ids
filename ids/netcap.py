@@ -364,7 +364,13 @@ class LiveMonitor:
                 label += f" (kural olayına bağlı: {hit.rule})"
             if anom is None:
                 label += " (temel çizgi öğreniliyor)"
-            out.append({"source": "live", "src_ip": r["srcip"], "dst_ip": r["dstip"],
+            src_ip, dst_ip = r["srcip"], r["dstip"]
+            if hit is not None and src_ip == hit.dst and dst_ip == hit.src:
+                # Hedefin saldırgana verdiği yanıt (ör. kapalı porttan dönen RST) — akış saldırgan
+                # yönünde kaydedilir; aksi halde hedef cihaz "saldırı kaynağı" listesinde görünürdü.
+                src_ip, dst_ip = hit.src, hit.dst
+                label += " · hedefin yanıtı"
+            out.append({"source": "live", "src_ip": src_ip, "dst_ip": dst_ip,
                         "proto": r["proto"], "service": r["service"], "model": label,
                         "probability": d.risk, "is_attack": int(d.is_attack),
                         "attack_cat": d.attack_cat, "severity": d.severity,

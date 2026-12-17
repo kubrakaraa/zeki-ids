@@ -112,3 +112,61 @@ def rule_from_text(*texts: str | None) -> str | None:
             if re.search(rf"\b{re.escape(name)}\b", t):
                 return name
     return None
+
+
+# ---------------------------------------------------------------------------
+# MITRE ATT&CK eşlemesi — gerçek SOC ürünlerinde olduğu gibi her uyarı,
+# saldırganın davranışını tanımlayan ATT&CK tekniğiyle etiketlenir.
+# (id, teknik adı, taktik)  —  https://attack.mitre.org
+# ---------------------------------------------------------------------------
+MITRE_BY_RULE = {
+    "PortScan": ("T1046", "Network Service Discovery", "Keşif"),
+    "RstSpike": ("T1046", "Network Service Discovery", "Keşif"),
+    "HostSweep": ("T1018", "Remote System Discovery", "Keşif"),
+    "SynFlood": ("T1498.001", "Direct Network Flood", "Etki"),
+    "IcmpFlood": ("T1498.001", "Direct Network Flood", "Etki"),
+    "BruteForce": ("T1110", "Brute Force", "Kimlik Bilgisi Erişimi"),
+    "SuspiciousPort": ("T1571", "Non-Standard Port", "Komuta ve Kontrol"),
+    "SSH-BruteForce": ("T1110", "Brute Force", "Kimlik Bilgisi Erişimi"),
+    "SSH-BasariliBruteForce": ("T1078", "Valid Accounts", "İlk Erişim"),
+    "Windows-4625": ("T1110", "Brute Force", "Kimlik Bilgisi Erişimi"),
+    "Web-SQLEnjeksiyonu": ("T1190", "Exploit Public-Facing Application", "İlk Erişim"),
+    "Web-XSS": ("T1190", "Exploit Public-Facing Application", "İlk Erişim"),
+    "Web-DizinGezinme": ("T1190", "Exploit Public-Facing Application", "İlk Erişim"),
+    "Web-KomutEnjeksiyonu": ("T1190", "Exploit Public-Facing Application", "İlk Erişim"),
+    "Web-TarayiciAraci": ("T1595.002", "Vulnerability Scanning", "Keşif"),
+    "Web-404Patlamasi": ("T1595.003", "Wordlist Scanning", "Keşif"),
+}
+MITRE_BY_CATEGORY = {
+    "Reconnaissance": ("T1046", "Network Service Discovery", "Keşif"),
+    "Analysis": ("T1595", "Active Scanning", "Keşif"),
+    "Fuzzers": ("T1595.002", "Vulnerability Scanning", "Keşif"),
+    "DoS": ("T1499", "Endpoint Denial of Service", "Etki"),
+    "Exploits": ("T1190", "Exploit Public-Facing Application", "İlk Erişim"),
+    "Worms": ("T1210", "Exploitation of Remote Services", "Yanal Hareket"),
+    "BruteForce": ("T1110", "Brute Force", "Kimlik Bilgisi Erişimi"),
+    # Önleme uyarıları saldırı değil, sistemin yanıtıdır → ATT&CK azaltma (mitigation) kimliği
+    "Önleme": ("M1037", "Filter Network Traffic", "Yanıt"),
+}
+
+
+def mitre_url(tid: str) -> str:
+    kind = "mitigations" if tid.startswith("M") else "techniques"
+    return f"https://attack.mitre.org/{kind}/" + tid.replace(".", "/") + "/"
+
+
+def mitre_for(attack_cat: str | None, message: str | None = None) -> dict | None:
+    """Uyarının kural adına (mesajdan) ya da saldırı türüne göre ATT&CK tekniği."""
+    msg = message or ""
+    if attack_cat == "Önleme":
+        tid, name, tactic = MITRE_BY_CATEGORY["Önleme"]
+        return {"id": tid, "name": name, "tactic": tactic, "url": mitre_url(tid)}
+    for rule in sorted(MITRE_BY_RULE, key=len, reverse=True):   # en özel kural adı önce
+        if re.search(rf"\b{re.escape(rule)}\b", msg):
+            tid, name, tactic = MITRE_BY_RULE[rule]
+            break
+    else:
+        if attack_cat not in MITRE_BY_CATEGORY:
+            return None
+        tid, name, tactic = MITRE_BY_CATEGORY[attack_cat]
+    return {"id": tid, "name": name, "tactic": tactic, "url": mitre_url(tid)}

@@ -1,4 +1,12 @@
 {% macro sev(s) -%}
-  {%- set cls = {'kritik':'danger','yüksek':'warning','orta':'info','düşük':'secondary'} -%}
-  {% if s %}<span class="badge text-bg-{{ cls.get(s, 'secondary') }} sev">{{ s }}</span>{% endif %}
+  {#- düşük: gri · orta: sarı · yüksek: turuncu · kritik: kırmızı (nabız efektli) -#}
+  {%- set cls = {'kritik':'danger','yüksek':'orange','orta':'warning','düşük':'secondary'} -%}
+  {% if s %}<span class="badge text-bg-{{ cls.get(s, 'secondary') }} sev{{ ' sev-kritik' if s == 'kritik' }}">{{ s }}</span>{% endif %}
+{%- endmacro %}
+
+{% macro status(s) -%}
+  {#- analist iş akışı: Yeni → İnceleniyor → Çözüldü / Yanlış alarm -#}
+  {%- set lbl = {'yeni':'Yeni','inceleniyor':'İnceleniyor','cozuldu':'Çözüldü','yanlis_alarm':'Yanlış alarm'} -%}
+  {%- set s = s or 'yeni' -%}
+  <span class="st st-{{ s }}">{{ lbl.get(s, s) }}</span>
 {%- endmacro %}

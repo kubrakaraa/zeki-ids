@@ -186,3 +186,36 @@ def test_reports_shows_thesis_graphs(app):
     assert "Eğitim seti sınıf dağılımı" in html
     assert c.get("/raporlar/gorsel/tez/sekil_sinif_dagilimi_egitim.png").status_code == 200
     assert c.get("/raporlar/gorsel/baska/x.png").status_code == 404
+
+
+def test_mitre_mapping():
+    from app.alert_info import mitre_for
+    m = mitre_for("Reconnaissance", "Reconnaissance — PortScan: 10.0.0.2 üzerinde 15 farklı port")
+    assert m["id"] == "T1046" and m["url"].endswith("/T1046/")
+    assert mitre_for("Reconnaissance", "HostSweep: 25 makine")["id"] == "T1018"
+    assert mitre_for(None, "SSH-BasariliBruteForce: giriş")["id"] == "T1078"   # en özel kural önce
+    assert mitre_for("DoS", "SynFlood: 300 SYN")["url"].endswith("/T1498/001/")
+    assert mitre_for("Generic", "") is None
+
+
+def test_alert_workflow_search_and_range(app):
+    c = app.test_client()
+    token = login(c, "admin", "admin123")
+    db = app.extensions["ids"].db
+    aid = db.add_alert(None, "198.51.100.23", "orta", "Reconnaissance", "PortScan: 198.51.100.9 üzerinde 15 farklı port")
+    assert db.get_alert(aid)["status"] == "yeni"
+    r = c.post(f"/uyarilar/{aid}/durum", data={"status": "inceleniyor", "note": "test notu", "_csrf": token})
+    assert r.status_code == 302
+    a = db.get_alert(aid)
+    assert a["status"] == "inceleniyor" and a["note"] == "test notu" and a["acknowledged"] == 0
+    c.post(f"/uyarilar/{aid}/durum", data={"status": "yanlis_alarm", "_csrf": token})
+    a = db.get_alert(aid)
+    assert a["status"] == "yanlis_alarm" and a["acknowledged"] == 1 and a["note"] == "test notu"
+    html = c.get(f"/uyarilar/{aid}").get_data(as_text=True)
+    assert "Analist iş akışı" in html and "test notu" in html and "T1046" in html
+    html = c.get("/ara?q=198.51.100.23").get_data(as_text=True)
+    assert "Engel durumu" in html and f"/uyarilar/{aid}" in html
+    assert c.get("/ara?q=PortScan").status_code == 200
+    st = c.get("/api/stats?minutes=10080").get_json()
+    assert st["minutes"] == 10080 and "open_by_severity" in st
+    assert c.get("/api/stats?minutes=abc").get_json()["minutes"] == 60

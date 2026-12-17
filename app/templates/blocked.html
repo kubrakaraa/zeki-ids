@@ -13,18 +13,23 @@
     <div class="col-md-2"><button class="btn btn-sm btn-danger w-100">Engelle</button></div>
   </form>
 </div></div>
+{% set n_active = rows | selectattr('active') | list | length %}
 <div class="card">
+  <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
+    <span>Aktif engel: <strong>{{ n_active }}</strong> · Toplam kayıt: {{ rows | length }}</span>
+    <label class="form-check small mb-0"><input type="checkbox" class="form-check-input" id="onlyActive"> Sadece aktif engelleri göster</label>
+  </div>
   <div class="table-responsive"><table class="table table-sm mb-0">
-    <thead><tr><th>IP</th><th>Durum</th><th>Engellenme</th><th>Bitiş</th><th>Neden</th><th>Engelleyen</th><th>Güvenlik duvarı komutu</th><th></th></tr></thead>
+    <thead><tr><th>IP</th><th>Durum</th><th>Engellenme</th><th>Bitiş</th><th>Neden</th><th>Engelleyen</th><th>Güvenlik duvarı</th><th></th></tr></thead>
     <tbody>
     {% for r in rows %}
-      <tr class="{{ '' if r.active else 'text-secondary' }}">
+      <tr class="{{ 'row-aktif' if r.active else 'row-pasif' }}">
         <td class="mono">{{ r.ip }}</td>
         <td>{% if r.active %}<span class="badge text-bg-danger">engelli</span>{% else %}<span class="badge text-bg-light">pasif</span>{% endif %}</td>
         <td class="mono text-nowrap">{{ r.blocked_at.replace('T',' ') }}</td>
         <td class="mono text-nowrap">{{ (r.expires_at or '-').replace('T',' ') }}</td>
         <td>{{ r.reason }}</td><td>{{ r.blocked_by }}</td>
-        <td class="mono small">{{ r.command }}</td>
+        <td><details class="cmd"><summary>Komutu göster</summary><code>{{ r.command }}</code></details></td>
         <td>{% if r.active %}
           <form method="post" action="{{ url_for('views.unblock', ip=r.ip) }}">
             <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
@@ -35,4 +40,15 @@
     {% endfor %}
     </tbody></table></div>
 </div>
+{% endblock %}
+{% block scripts %}
+<script>
+(function () {
+  const cb = document.getElementById('onlyActive');
+  const apply = () => document.querySelectorAll('tr.row-pasif').forEach(tr => tr.style.display = cb.checked ? 'none' : '');
+  try { cb.checked = localStorage.getItem('zekiids.onlyActive') === '1'; } catch (e) {}
+  cb.addEventListener('change', () => { try { localStorage.setItem('zekiids.onlyActive', cb.checked ? '1' : '0'); } catch (e) {} apply(); });
+  apply();
+})();
+</script>
 {% endblock %}
