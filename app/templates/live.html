@@ -84,6 +84,33 @@
   </div>
 </div>
 
+<div class="row g-3 mb-3">
+  <div class="col-lg-5">
+    <div class="card h-100"><div class="card-header d-flex justify-content-between align-items-center">
+      <span>Ağ radarı <span class="small text-secondary">(son 5 dakika)</span></span><span class="small text-secondary" id="radarSum">—</span></div>
+      <div class="card-body radar-wrap">
+        <div class="radar-box"><canvas id="radar"></canvas></div>
+        <ul class="radar-list" id="radarList">
+          <li><span>Yerel cihaz</span><b id="r_local">0</b></li>
+          <li><span>Dış IP adresi</span><b id="r_ext">0</b></li>
+          <li><span>Akış (5 dk)</span><b id="r_flows">0</b></li>
+          <li class="atk"><span>Saldırgan</span><b id="r_atk">0</b></li>
+          <li class="new" id="r_new" hidden><span id="r_newIp"></span><em>YENİ</em></li>
+        </ul>
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-7">
+    <div class="card h-100"><div class="card-header d-flex justify-content-between align-items-center">
+      <span>Tespit hattı <span class="small text-secondary">(canlı veri akışı)</span></span>
+      <span class="small text-secondary" id="fmState">İzleme kapalı</span></div>
+      <div class="card-body"><div class="flowmap-box"><svg class="flowmap" id="flowMap" viewBox="0 0 890 260" role="img" aria-label="Tespit hattı şeması"><g class="fm-paths"><path data-lane="in" d="M140,130 H180"/><path data-lane="det" d="M300,130 C330,130 330,50 360,50 M500,50 C530,50 530,130 560,130"/><path data-lane="det" d="M300,130 C330,130 330,130 360,130 M500,130 C530,130 530,130 560,130"/><path data-lane="det" d="M300,130 C330,130 330,210 360,210 M500,210 C530,210 530,130 560,130"/><path data-lane="ok" data-to="ok" d="M680,130 C710,130 710,40 740,40"/><path data-lane="atk" data-to="alert" d="M680,130 C710,130 710,100 740,100"/><path data-lane="atk" data-to="block" d="M680,130 C710,130 710,160 740,160"/><path data-lane="atk" data-to="notify" d="M680,130 C710,130 710,220 740,220"/></g><g class="fm-node " data-node="nic"><rect x="10" y="109" width="130" height="42" rx="10"/><text x="75.0" y="128" class="t">Ağ kartı</text><text x="75.0" y="143" class="s">paket yakalama</text></g><g class="fm-node " data-node="flow"><rect x="180" y="109" width="120" height="42" rx="10"/><text x="240.0" y="128" class="t">Akış çıkarımı</text><text x="240.0" y="143" class="s">özellik vektörü</text></g><g class="fm-node " data-node="rule"><rect x="360" y="29" width="140" height="42" rx="10"/><text x="430.0" y="48" class="t">Kural motoru</text><text x="430.0" y="63" class="s">imza · Zeek eşiği</text></g><g class="fm-node " data-node="ml"><rect x="360" y="109" width="140" height="42" rx="10"/><text x="430.0" y="128" class="t">YZ modeli</text><text x="430.0" y="143" class="s">Ensemble / XGBoost</text></g><g class="fm-node " data-node="iso"><rect x="360" y="189" width="140" height="42" rx="10"/><text x="430.0" y="208" class="t">Anomali</text><text x="430.0" y="223" class="s">Isolation Forest</text></g><g class="fm-node core" data-node="dec"><rect x="560" y="109" width="120" height="42" rx="10"/><text x="620.0" y="128" class="t">Karar motoru</text><text x="620.0" y="143" class="s">0,5 · 0,35 · 0,15</text></g><g class="fm-node ok" data-node="ok"><rect x="740" y="19" width="140" height="42" rx="10"/><text x="810.0" y="38" class="t">Normal</text><text x="810.0" y="53" class="s">kayıt altına alındı</text></g><g class="fm-node atk" data-node="alert"><rect x="740" y="79" width="140" height="42" rx="10"/><text x="810.0" y="98" class="t">Uyarı</text><text x="810.0" y="113" class="s">MITRE eşlemeli</text></g><g class="fm-node atk" data-node="block"><rect x="740" y="139" width="140" height="42" rx="10"/><text x="810.0" y="158" class="t">Önleme</text><text x="810.0" y="173" class="s">IP engelleme</text></g><g class="fm-node atk" data-node="notify"><rect x="740" y="199" width="140" height="42" rx="10"/><text x="810.0" y="218" class="t">Bildirim</text><text x="810.0" y="233" class="s">masaüstü + telefon</text></g><g class="fm-dots"></g></svg></div>
+        <div class="legend"><span><i style="background:#38bdf8"></i>Normal akış</span><span><i style="background:#f87171"></i>Saldırı → uyarı / önleme / bildirim</span></div>
+      </div>
+    </div>
+  </div>
+</div>
+
 <div class="card mb-3">
   <div class="card-header d-flex justify-content-between align-items-center">
     <span>Canlı trafik (son 4 dakika)</span><span class="small text-secondary">2 saniyede bir güncellenir</span></div>
@@ -134,7 +161,11 @@
 
 {% block scripts %}
 <script src="{{ url_for('static', filename='charts.js') }}"></script>
+<script src="{{ url_for('static', filename='livefx.js') }}"></script>
 <script>
+const radar = new NetRadar(document.getElementById('radar'));
+const flowMap = new FlowMap(document.getElementById('flowMap'));
+let seenAttackers = null;
 const SEV = {kritik:'danger', 'yüksek':'orange', orta:'warning', 'düşük':'secondary'};
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt = n => (n ?? 0).toLocaleString('tr-TR');
@@ -146,6 +177,8 @@ function showBanner(h) {
   $('abTitle').textContent = `Saldırı tespit edildi: ${h.rule}`;
   $('abText').textContent = `${h.src} → ${h.dst || ''} · ${h.detail || ''}`;
   $('attackBanner').classList.add('show');
+  if (window.bgfxAlert) bgfxAlert();
+  flowMap.attack(8);
   clearTimeout(bannerTimer); bannerTimer = setTimeout(() => $('attackBanner').classList.remove('show'), 12000);
 }
 const $ = id => document.getElementById(id);
@@ -160,7 +193,26 @@ async function refresh() {
     $('startBtn').disabled = s.running || {{ 'false' if ok else 'true' }};
     $('startBtn').textContent = s.running ? 'İzleniyor…' : 'İzlemeyi başlat';
     $('stopBtn').disabled = !s.running;
-    $('k_active').textContent = fmt(s.active_flows); $('k_done').textContent = fmt(s.flows_done);
+    countTo($('k_active'), s.active_flows); countTo($('k_done'), s.flows_done);
+    // radar + tespit hattı
+    const hosts = s.hosts || [], mine = s.local_ips || [];
+    radar.setHosts(hosts, mine);
+    const others = hosts.filter(h => !mine.includes(h.ip));
+    const priv = ip => /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.)/.test(ip);
+    const atk = others.filter(h => h.attacker);
+    countTo($('r_local'), others.filter(h => priv(h.ip)).length);
+    countTo($('r_ext'), others.filter(h => !priv(h.ip)).length);
+    countTo($('r_flows'), Math.round(hosts.reduce((t, h) => t + (h.n || 0), 0) / 2)); countTo($('r_atk'), atk.length);
+    $('radarSum').textContent = mine.length ? 'Bu bilgisayar: ' + mine.join(', ') : '';
+    const atkIps = new Set(atk.map(h => h.ip));
+    if (seenAttackers !== null) {
+      const nw = [...atkIps].find(ip => !seenAttackers.has(ip));
+      if (nw) { $('r_newIp').textContent = nw + ' saldırgan olarak işaretlendi'; $('r_new').hidden = false; }
+    }
+    if (!atk.length) $('r_new').hidden = true;
+    seenAttackers = atkIps;
+    flowMap.setRate(s.running ? s.pps : 0);
+    $('fmState').textContent = s.running ? `${fmt1(s.pps)} paket/sn işleniyor` : 'İzleme kapalı';
     $('k_rules').textContent = fmt(Object.values(s.rule_hits).reduce((a,b)=>a+b,0)); $('k_ai').textContent = fmt(s.ai_alerts);
     $('blBar').style.width = (s.baseline_progress*100) + '%';
     $('blText').textContent = s.baseline_ready ? `Öğrenildi (${fmt(s.baseline_flows)} akış). Anomali tespiti aktif.`
@@ -179,6 +231,7 @@ async function refresh() {
     else if (seenFlowTs === null) seenFlowTs = '';
     { const d = new Date(), z = n => String(n).padStart(2, '0'); hist.t.push(`${z(d.getHours())}:${z(d.getMinutes())}:${z(d.getSeconds())}`); }
     hist.pps.push(s.running ? (s.pps || 0) : 0); hist.atk.push(newAtk);
+    if (newAtk) flowMap.attack(Math.min(12, newAtk * 2));
     for (const k of ['t','pps','atk']) if (hist[k].length > HMAX) hist[k].shift();
     lineChart($('liveChart'), hist.t, [
       {label: 'Paket / sn', color: '#38bdf8', data: hist.pps},

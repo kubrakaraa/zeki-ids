@@ -24,6 +24,7 @@
 </svg>
 {%- endmacro %}
 <body class="{{ 'has-sidebar' if g.user else 'no-sidebar' }}">
+<canvas id="bgfx" aria-hidden="true" data-intense="{{ '0' if g.user else '1' }}"></canvas>
 {% if g.user %}
 {% set ep = request.endpoint %}
 <aside class="sidebar" id="sidebar">
@@ -77,6 +78,8 @@
     <div class="chips">
       <span class="chip" id="chipLive" title="Gerçek ağ izleme"><i></i>Canlı ağ: <b>—</b></span>
       <span class="chip" id="chipSim" title="Simülasyon akışı"><i></i>Simülasyon: <b>—</b></span>
+      <button type="button" class="chip chip-btn" id="fxBtn" title="Arka plan animasyonunu aç/kapat"
+              onclick="this.classList.toggle('on', bgfxToggle())">✦ Canlı arka plan</button>
       <span class="chip chip-clock" id="clock">--:--:--</span>
     </div>
   </header>
@@ -93,6 +96,7 @@
 </main>
 {% if g.user %}</div>{% endif %}
 
+<script src="{{ url_for('static', filename='bgfx.js') }}"></script>
 <script>window.MITRE = {{ MITRE_JS | tojson }};
 /* Uyarı türü + mesajdan MITRE ATT&CK tekniği (sunucudaki mitre_for ile aynı mantık) */
 window.mitreUrl = id => `https://attack.mitre.org/${id[0] === 'M' ? 'mitigations' : 'techniques'}/${id.replace('.', '/')}/`;
@@ -118,6 +122,7 @@ window.mitreTag = function (cat, msg) {
   const z = n => String(n).padStart(2, '0');
   const tick = () => { const d = new Date(); document.getElementById('clock').textContent = `${z(d.getHours())}:${z(d.getMinutes())}:${z(d.getSeconds())}`; };
   tick(); setInterval(tick, 1000);
+  document.getElementById('fxBtn').classList.toggle('on', window.bgfxEnabled ? bgfxEnabled() : false);
   document.addEventListener('keydown', e => {   // "/" tuşu aramaya odaklanır (gerçek konsollardaki gibi)
     if (e.key === '/' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) {
       e.preventDefault(); document.querySelector('.appsearch input').focus(); }
@@ -139,6 +144,7 @@ window.mitreTag = function (cat, msg) {
         el.innerHTML = `<div class="t-title">⚠ ${esc(a.attack_cat || 'Uyarı')} · ${esc(a.severity || '')} ${mitreTag(a.attack_cat, a.message)}</div>
           <div>${esc(a.message)}</div><div class="mt-1"><a href="{{ url_for('views.alerts') }}/${a.id}">Ayrıntı →</a></div>`;
         document.getElementById('toasts').appendChild(el);
+        if (window.bgfxAlert) bgfxAlert();   // arka planda kırmızı uyarı dalgası
         setTimeout(() => el.remove(), 8000);
       });
       lastId = Math.max(lastId ?? 0, top);

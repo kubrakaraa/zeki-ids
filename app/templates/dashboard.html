@@ -63,6 +63,17 @@
   </div>
 </div>
 
+<div class="card mb-3">
+  <div class="card-header d-flex justify-content-between align-items-center">
+    <span>Otomatik tespit hattı <span class="small text-secondary">(seçili aralık)</span></span>
+    <span class="small text-secondary" id="pipeState">—</span></div>
+  <div class="card-body">
+    <div class="pipe"><div class="pipe-stage"><div class="pipe-step">Toplama</div><div class="pipe-val" id="p_total">0</div><div class="pipe-lbl">İncelenen akış</div><div class="pipe-sub">ağ kartı ve simülasyondan</div><div class="pipe-bar"><b id="p_total_bar"></b></div></div><div class="pipe-link" aria-hidden="true"><i></i></div><div class="pipe-stage"><div class="pipe-step">Analiz</div><div class="pipe-val" id="p_attacks">0</div><div class="pipe-lbl">Saldırı olarak sınıflanan</div><div class="pipe-sub">kural + YZ + anomali</div><div class="pipe-bar"><b id="p_attacks_bar"></b></div></div><div class="pipe-link" aria-hidden="true"><i></i></div><div class="pipe-stage atk"><div class="pipe-step">Uyarı</div><div class="pipe-val" id="p_alerts">0</div><div class="pipe-lbl">Üretilen uyarı</div><div class="pipe-sub">analiste yönlendirildi</div><div class="pipe-bar"><b id="p_alerts_bar"></b></div></div><div class="pipe-link" aria-hidden="true"><i></i></div><div class="pipe-stage"><div class="pipe-step">Önleme</div><div class="pipe-val" id="p_blocked">0</div><div class="pipe-lbl">Engelli IP</div><div class="pipe-sub">şu an aktif engel</div><div class="pipe-bar"><b id="p_blocked_bar"></b></div></div></div>
+    <div class="pipe-tasks-h">Analist yerine otomatik yürütülen işlemler</div>
+    <ul class="pipe-tasks"><li style="--d:0.25s"><span class="ck"></span>Akış özellik çıkarımı<em>Otomatik</em></li><li style="--d:0.60s"><span class="ck"></span>İmza kuralı eşleştirme (Zeek eşikleri)<em>Otomatik</em></li><li style="--d:0.95s"><span class="ck"></span>YZ sınıflandırma ve anomali skoru<em>Otomatik</em></li><li style="--d:1.30s"><span class="ck"></span>Nihai karar + MITRE ATT&amp;CK eşleme<em>Otomatik</em></li><li style="--d:1.65s"><span class="ck"></span>IP engelleme kararı<em>Otomatik</em></li><li style="--d:2.00s"><span class="ck"></span>Masaüstü ve telefon bildirimi<em>Otomatik</em></li></ul>
+  </div>
+</div>
+
 <div class="row g-3 mb-3">
   <div class="col-md-4">
     <div class="card h-100"><div class="card-body">
@@ -156,6 +167,7 @@
 
 {% block scripts %}
 <script src="{{ url_for('static', filename='charts.js') }}"></script>
+<script src="{{ url_for('static', filename='livefx.js') }}"></script>
 <script>
 const SEV = {kritik:'danger', 'yüksek':'orange', orta:'warning', 'düşük':'secondary'};
 const fmt1 = n => n == null ? '–' : Number(n).toLocaleString('tr-TR', {maximumFractionDigits: 1});
@@ -181,11 +193,20 @@ paintRange();
 async function refresh() {
   try {
     const s = await (await fetch('{{ url_for("views.api_stats") }}?minutes=' + minutes)).json();
-    $('k_total').textContent = fmt(s.total);
-    $('k_attacks').textContent = fmt(s.attacks);
-    $('k_rate').textContent = s.total ? pct(100 * s.attacks / s.total, 1) : '–';
-    $('k_unack').textContent = fmt(s.unacknowledged_alerts);
-    $('k_blocked').textContent = fmt(s.blocked_ips);
+    countTo($('k_total'), s.total);
+    countTo($('k_attacks'), s.attacks);
+    if (s.total) countTo($('k_rate'), 100 * s.attacks / s.total, v => pct(v, 1)); else { $('k_rate').textContent = '–'; $('k_rate')._v = 0; }
+    countTo($('k_unack'), s.unacknowledged_alerts);
+    countTo($('k_blocked'), s.blocked_ips);
+    // otomatik tespit hattı
+    const pv = [s.total, s.attacks, s.alerts || 0, s.blocked_ips];
+    ['p_total', 'p_attacks', 'p_alerts', 'p_blocked'].forEach((id, i) => {
+      countTo($(id), pv[i]);
+      const w = i === 0 ? (pv[0] ? 100 : 0) : (pv[i] ? Math.max(4, Math.min(100, 100 * pv[i] / Math.max(1, pv[i - 1]))) : 0);
+      $(id + '_bar').style.width = w + '%';
+    });
+    document.querySelector('.pipe').classList.toggle('run', !!(s.stream_running || s.live_running));
+    $('pipeState').textContent = (s.stream_running || s.live_running) ? 'Akış işleniyor' : 'Beklemede';
     if (s.live_accuracy == null) $('k_acc').innerHTML = '–<span class="kpi-note">Etiketli veri yok (gerçek ağda ölçülmez)</span>';
     else $('k_acc').textContent = pct(100 * s.live_accuracy, 2);
     $('dot').classList.toggle('on', s.stream_running || s.live_running);

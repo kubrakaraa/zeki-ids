@@ -211,6 +211,19 @@ class Database:
         w = ("WHERE " + " AND ".join(where)) if where else ""
         return self._all(f"SELECT * FROM detections {w} ORDER BY id DESC LIMIT ?", (*args, limit))
 
+    def recent_hosts(self, minutes: int = 5, source: str | None = None, limit: int = 40) -> list[dict]:
+        """Son dakikalarda görülen IP'ler (kaynak + hedef) — canlı ağ radarı için."""
+        since = (datetime.now() - timedelta(minutes=minutes)).isoformat(timespec="seconds")
+        src = " AND source=?" if source else ""
+        args = (since, *([source] if source else []))
+        return self._all(
+            "SELECT ip, SUM(n) AS n, MAX(a) AS attacker, MAX(t) AS last_seen FROM ("
+            f"SELECT src_ip ip, COUNT(*) n, MAX(is_attack) a, MAX(ts) t FROM detections WHERE ts>=?{src} GROUP BY src_ip "
+            "UNION ALL "
+            f"SELECT dst_ip ip, COUNT(*) n, 0 a, MAX(ts) t FROM detections WHERE ts>=?{src} GROUP BY dst_ip"
+            ") WHERE ip IS NOT NULL AND ip<>'' GROUP BY ip ORDER BY attacker DESC, n DESC LIMIT ?",
+            (*args, *args, limit))
+
     def stats(self, minutes: int = 60) -> dict:
         since = (datetime.now() - timedelta(minutes=minutes)).isoformat(timespec="seconds")
         with self.conn() as c:
@@ -246,6 +259,7 @@ class Database:
                           "n": r["n"], "a": r["a"] or 0} for r in timeline],
             "minutes": minutes,
             "top_sources": [{"ip": r["k"], "n": r["n"]} for r in top_src],
+            "alerts": sum(r["n"] for r in by_sev),
             "unacknowledged_alerts": unack,
             "open_by_severity": {r["k"]: r["n"] for r in open_sev if r["k"]},
             "blocked_ips": blocked,

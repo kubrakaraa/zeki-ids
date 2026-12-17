@@ -11,6 +11,7 @@
         <div class="login-meta" style="text-transform:uppercase;letter-spacing:.1em">Güvenlik Operasyon Konsolu</div></div>
     </div>
     <div>
+      <div class="rotator">Tek platformda <span id="rot">port taramalarını yakalayın</span></div>
       <h1>Ağınızdaki tehditleri <em>yapay zekâ</em> ile görün, anında durdurun.</h1>
       <p class="lead">Kural tabanlı tespit, makine öğrenmesi ve anomali tespitini tek bir karar motorunda birleştiren hibrit saldırı tespit ve önleme sistemi.</p>
       <div class="feat">
@@ -49,4 +50,23 @@
     </div>
   </section>
 </div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {   // dönen ifade (yazma efekti)
+  const el = document.getElementById('rot'); if (!el) return;
+  const W = ['port taramalarını yakalayın', 'anomalileri görün', 'saldırganı engelleyin',
+             'uyarıları MITRE ile eşleyin', 'telefona bildirim alın'];
+  if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  let i = 0, n = W[0].length, del = true;
+  setTimeout(function tick() {
+    const w = W[i];
+    if (del) { n--; if (n <= 0) { del = false; i = (i + 1) % W.length; } }
+    else { n++; if (n >= W[i].length) { del = true; el.textContent = W[i]; return setTimeout(tick, 2200); } }
+    el.textContent = W[i].slice(0, Math.max(0, n));
+    setTimeout(tick, del ? 28 : 55);
+  }, 2400);
+})();
+</script>
 {% endblock %}

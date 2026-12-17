@@ -16,7 +16,7 @@ from ids.config import resolve
 from ids.detector import Detector
 from ids.metrics import compute_metrics
 from ids.decision import decide_dataframe
-from ids.netcap import list_interfaces, scapy_status
+from ids.netcap import list_interfaces, local_ips, scapy_status
 
 from .api import api_key
 from .auth import admin_required, login_required, services
@@ -565,7 +565,20 @@ def api_live():
     s = services()
     st = s.live.status()
     st["flows"] = s.db.recent_detections(limit=int(request.args.get("limit", 40)), source="live")
+    st["hosts"] = s.db.recent_hosts(minutes=5, source="live")
+    st["local_ips"] = _my_ips()
     return jsonify(st)
+
+
+_MY_IPS: dict = {"t": 0.0, "ips": []}
+
+
+def _my_ips() -> list[str]:
+    """Bu bilgisayarın IPv4 adresleri (radarın merkezi); 60 sn önbellekli."""
+    if time.time() - _MY_IPS["t"] > 60:
+        _MY_IPS["ips"] = sorted(ip for ip in local_ips() if ":" not in ip and not ip.startswith("127."))
+        _MY_IPS["t"] = time.time()
+    return _MY_IPS["ips"]
 
 
 # ------------------------------------------------------- MODEL YÖNETİMİ (güncelleme)
